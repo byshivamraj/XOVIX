@@ -9,9 +9,15 @@
   const loginSubmitBtn = loginForm.querySelector('button[type="submit"]');
   const btnLoginCancel = document.getElementById("btn-login-cancel");
 
+  const phoneOverlay = document.getElementById("phone-overlay");
+  const remoteQrImg = document.getElementById("remote-qr-img");
+  const remoteUrlText = document.getElementById("remote-url-text");
+  const btnClosePhone = document.getElementById("btn-close-phone");
+
   const btnMic = document.getElementById("btn-mic");
   const btnHand = document.getElementById("btn-hand");
   const btnCursor = document.getElementById("btn-cursor");
+  const btnPhone = document.getElementById("btn-phone");
   const btnAutostart = document.getElementById("btn-autostart");
   const btnSettings = document.getElementById("btn-settings");
   const btnTerminate = document.getElementById("btn-terminate");
@@ -181,7 +187,28 @@
     if (isAuthenticated) loginOverlay.classList.add("hidden");
   });
 
-  // --- 2. TERMINATE ---
+  // --- 2. PHONE REMOTE MODAL ---
+  if (btnPhone) {
+    btnPhone.addEventListener("click", async () => {
+      phoneOverlay.classList.remove("hidden");
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.get_remote_info) {
+        try {
+          const info = await window.pywebview.api.get_remote_info();
+          remoteUrlText.textContent = info.url;
+          remoteQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(info.url)}`;
+        } catch (e) {
+          console.warn("Could not retrieve remote info:", e);
+        }
+      }
+    });
+  }
+  if (btnClosePhone) {
+    btnClosePhone.addEventListener("click", () => {
+      phoneOverlay.classList.add("hidden");
+    });
+  }
+
+  // --- 3. TERMINATE ---
   btnTerminate.addEventListener("click", async () => {
     if (window.pywebview && window.pywebview.api) await window.pywebview.api.terminate_app();
     else window.close();

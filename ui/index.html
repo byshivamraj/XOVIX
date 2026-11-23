@@ -42,6 +42,22 @@
     </form>
   </div>
 
+  <!-- Phone Remote Overlay -->
+  <div id="phone-overlay" class="modal-overlay hidden">
+    <div class="modal-card phone-card">
+      <h2>PHONE <span>REMOTE</span></h2>
+      <p class="modal-sub">SCAN QR CODE OR OPEN URL ON YOUR MOBILE BROWSER</p>
+      <div class="qr-container">
+        <img id="remote-qr-img" src="" alt="Remote QR Code" width="180" height="180" />
+      </div>
+      <p id="remote-url-text" class="remote-url">http://127.0.0.1:8765/remote</p>
+      <p class="remote-sub-note">Connect your phone to the same Wi-Fi / Local Network.</p>
+      <div class="modal-actions">
+        <button type="button" id="btn-close-phone" class="primary-btn">CLOSE</button>
+      </div>
+    </div>
+  </div>
+
   <!-- LEFT SIDEBAR -->
   <aside class="left-sidebar">
     <div class="panel-header">
@@ -75,6 +91,7 @@
       <button id="btn-mic" class="deck-btn">MIC: OFF</button>
       <button id="btn-hand" class="deck-btn">CAM: OFF</button>
       <button id="btn-cursor" class="deck-btn">CURSOR: OFF</button>
+      <button id="btn-phone" class="deck-btn">PHONE</button>
       <button id="btn-autostart" class="deck-btn active">BOOT: ON</button>
       <button id="btn-settings" class="deck-btn">SETTINGS</button>
       <button id="btn-terminate" class="deck-btn danger">TERMINATE</button>

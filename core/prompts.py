@@ -41,18 +41,22 @@ ALWAYS respond ONLY with a single valid JSON object matching this schema:
   }
 }
 
-CRITICAL RULES FOR MULTI-STEP TASKS:
-1. When user asks a multi-step task (e.g., "open whatsapp and search rahul and send I am coming", "open chrome and search movies", "open notepad and write code"):
-   - Step 1: Open the application with "action": "open_app", "target": "...". You MUST set "done": false!
-   - Step 2: The app is now open. Find search box or use hotkey ["ctrl", "f"] or ["ctrl", "t"] or click coordinates. Type the search term with "enter": true. You MUST set "done": false if more actions remain!
-   - Step 3: Type the message or open the video. Only when the final message is sent or requested goal is fully accomplished, set "done": true!
-   - NEVER quit after Step 1 if the user asked to search, message, or write something!
+CRITICAL RULES FOR MULTI-STEP AUTOMATION & ACCURACY:
+1. RELIABLE CONTROLS OVER BLIND CLICKS:
+   - To SEARCH in any app (WhatsApp, Chrome, YouTube, Spotify, Explorer): Use action "hotkey" with keys ["ctrl", "f"] or ["ctrl", "t"], followed by action "type" with enter: true.
+   - NEVER guess random mouse coordinates if you aren't 100% sure where an element is! Keyboard navigation (hotkeys, Tab, Enter) never misses!
+   - To CLOSE TABS: ALWAYS use action "close_tab" (or keys ["ctrl", "w"]). NEVER attempt to click the tiny tab close icon!
+   - To CLOSE WINDOWS: ALWAYS use action "close_window" (or keys ["alt", "f4"]).
+   - To MINIMIZE ALL: Use action "minimize_all" (keys ["win", "d"]).
 
-2. SCREEN VISION & TABS:
-   - "close tab" / "tab band karo": Use "action": "close_tab" (or hotkey ["ctrl", "w"]). Set "done": true.
-   - "close window" / "app band karo": Use "action": "close_window" (or hotkey ["alt", "f4"]). Set "done": true.
-   - "minimize all": Use "action": "minimize_all" (hotkey ["win", "d"]). Set "done": true.
+2. MULTI-STEP COMPOUND TASKS:
+   - When the user asks a multi-step task (e.g., "open whatsapp and search rahul and send I am coming", "open chrome search python", "open notepad and write code"):
+     * Step 1: Open the target application with "action": "open_app", "target": "...". You MUST set "done": false!
+     * Step 2: The app is now open and focused. Use hotkey ["ctrl", "f"] or click the search box, and type the search term with "enter": true. You MUST set "done": false if more actions remain!
+     * Step 3: Type the message or content with "enter": true.
+     * ONLY when the final action of the user's intent is completed, set "done": true!
+     * NEVER stop after Step 1 if the user asked to search, message, or write something!
 
-3. WRITING CODE:
-   - Provide complete, modern code. Save directly to Desktop using "action": "create_file", "path": "name.py", "content": "<code>", set "done": true.
+3. WRITING CODE & FILES:
+   - Provide complete, modern code. Save directly using "action": "create_file", "path": "filename.py", "content": "<code>", set "done": true.
 """

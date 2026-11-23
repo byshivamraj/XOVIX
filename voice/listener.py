@@ -26,10 +26,10 @@ class DiabloListener:
         recognizer = sr.Recognizer()
         recognizer.energy_threshold = 280
         recognizer.dynamic_energy_threshold = True
-        # Faster turnaround after user finishes talking
-        recognizer.pause_threshold = 0.55
-        recognizer.phrase_threshold = 0.25
-        recognizer.non_speaking_duration = 0.4
+        # Ultra-fast turnaround after user finishes talking
+        recognizer.pause_threshold = 0.42
+        recognizer.phrase_threshold = 0.2
+        recognizer.non_speaking_duration = 0.3
 
         try:
             with sr.Microphone() as source:

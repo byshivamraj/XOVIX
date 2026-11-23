@@ -5,14 +5,12 @@ from dotenv import load_dotenv
 from core.paths import get_env_path
 from core.prompts import SYSTEM_PROMPT
 
-# Fast Gemini models with sub-second vision capabilities
+# Active Gemini vision model with valid free-tier quota
 DEFAULT_GEMINI_MODELS = [
-    "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
-    "gemini-3.8-flash"
+    "gemini-3.5-flash-lite"
 ]
 
-# Ultra-fast Groq LPU models (sub-400ms inference)
+# Ultra-fast Groq LPU models (sub-200ms latency)
 GROQ_MODELS = [
     "qwen/qwen3.8-27b",
     "openai/gpt-oss-120b",
@@ -53,13 +51,10 @@ def sanitize_bilingual_repetition(text: str) -> str:
     """Removes bilingual echoing like 'Opened Notepad. Notepad khol diya hai.'"""
     if not text:
         return ""
-    # Split by sentence terminators
     sentences = [s.strip() for s in re.split(r"[.!?।]\s*", text) if s.strip()]
     if len(sentences) <= 1:
         return text.strip()
 
-    # If first sentence is English and second is Hindi translation (or vice versa), keep the first
-    # Check if there are duplicate or translation echoes
     s1 = sentences[0].lower()
     s2 = sentences[1].lower()
     echo_pairs = [
@@ -160,23 +155,21 @@ class DiabloBrain:
                     config=types.GenerateContentConfig(
                         system_instruction=SYSTEM_PROMPT,
                         response_mime_type="application/json",
-                        temperature=0.35,
+                        temperature=0.3,
                     ),
                 )
                 if response and response.text:
                     return self._parse_json(response.text)
             except Exception as e:
                 err_msg = str(e)
-                print(f"[BRAIN] Gemini model {model_name} note: {err_msg[:75]}")
-                if "API_KEY_INVALID" in err_msg or ("400" in err_msg and "key" in err_msg.lower()):
-                    break
-                continue
+                print(f"[BRAIN] Gemini note ({model_name}): {err_msg[:75]}")
+                break
         return None
 
     def _call_groq(self, prompt_text: str, groq_key: str) -> dict | None:
         from openai import OpenAI
         try:
-            client = OpenAI(api_key=groq_key, base_url="https://api.groq.com/openai/v1", timeout=6.0)
+            client = OpenAI(api_key=groq_key, base_url="https://api.groq.com/openai/v1", timeout=5.0)
             for m in GROQ_MODELS:
                 try:
                     resp = client.chat.completions.create(
@@ -186,12 +179,12 @@ class DiabloBrain:
                             {"role": "user", "content": prompt_text},
                         ],
                         response_format={"type": "json_object"},
-                        temperature=0.4,
+                        temperature=0.35,
                     )
                     if resp and resp.choices and resp.choices[0].message.content:
                         return self._parse_json(resp.choices[0].message.content)
                 except Exception as inner_e:
-                    print(f"[BRAIN] Groq model {m} note: {inner_e}")
+                    print(f"[BRAIN] Groq {m} note: {inner_e}")
                     continue
         except Exception as e:
             print(f"[BRAIN] Groq API failed: {e}")
@@ -200,7 +193,7 @@ class DiabloBrain:
     def _call_deepseek(self, prompt_text: str, deepseek_key: str) -> dict | None:
         from openai import OpenAI
         try:
-            client = OpenAI(api_key=deepseek_key, base_url="https://api.deepseek.com", timeout=8.0)
+            client = OpenAI(api_key=deepseek_key, base_url="https://api.deepseek.com", timeout=6.0)
             resp = client.chat.completions.create(
                 model="deepseek-chat",
                 messages=[
@@ -221,51 +214,44 @@ class DiabloBrain:
             f"=== CONTEXT & MEMORY ===\n{memory_context}\n\n"
             f"=== CURRENT USER COMMAND ===\n{user_request}\n\n"
             f"=== ACTIONS TAKEN IN CURRENT TASK ===\n{step_log or 'None yet (Step 1)'}\n\n"
-            "Inspect the screen screenshot if attached. Determine the next OS action or reply. "
+            "Determine the next OS action or natural reply. "
             "If the user requested a multi-step task and parts remain unfulfilled, keep 'done': false. "
             "Output your single valid JSON decision."
         )
 
         attach_image = needs_screen_vision(user_request, step_log)
 
-        # 1. Check for 18+ / adult / bad words / uncensored commands -> Prioritize Groq
+        # 1. Check for 18+ / adult / uncensored commands -> Ultra-fast Groq execution
         if groq_key and is_unrestricted_request(user_request):
-            print("[BRAIN] Routing to Groq for unrestricted/adult command execution...")
             res_groq = self._call_groq(prompt_text, groq_key)
             if res_groq:
                 return res_groq
 
-        # 2. Primary Engine Execution
-        if provider == "deepseek" and deepseek_key:
-            res = self._call_deepseek(prompt_text, deepseek_key)
-            if res:
-                return res
-        elif gemini_key:
-            # Default: Gemini (fastest vision & screen automation)
+        # 2. Ultra-Fast Text Execution: For conversational / chat / knowledge queries with no screen interaction
+        if not attach_image and groq_key:
+            res_groq = self._call_groq(prompt_text, groq_key)
+            if res_groq:
+                return res_groq
+
+        # 3. Vision & Operating System Automation (Gemini with screen vision)
+        if gemini_key:
             res = self._call_gemini(prompt_text, screenshot_bytes, gemini_key, attach_image)
             if res:
                 return res
 
-        # 3. Failover Tier 1: Groq (Ultra-fast LPU fallback)
+        # 4. Instant Failover: Groq LPU engine (sub-200ms)
         if groq_key:
-            print("[BRAIN] Falling back to Groq LPU engine...")
+            print("[BRAIN] Rapid failover to Groq LPU engine...")
             res_groq = self._call_groq(prompt_text, groq_key)
             if res_groq:
                 return res_groq
 
-        # 4. Failover Tier 2: DeepSeek
+        # 5. Failover: DeepSeek engine
         if deepseek_key:
             print("[BRAIN] Falling back to DeepSeek engine...")
             res_ds = self._call_deepseek(prompt_text, deepseek_key)
             if res_ds:
                 return res_ds
-
-        # 5. Failover Tier 3: Gemini text-only
-        if gemini_key and attach_image:
-            print("[BRAIN] Trying text-only Gemini fallback...")
-            res_gem_text = self._call_gemini(prompt_text, b"", gemini_key, False)
-            if res_gem_text:
-                return res_gem_text
 
         return {
             "thought": "All AI engines failed",

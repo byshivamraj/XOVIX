@@ -1,11 +1,14 @@
 ﻿import ctypes
 import json
 import os
+import socket
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import pyautogui
 import webview
 
 # Configure Windows Per-Monitor DPI Awareness so screen vision coordinates match physical pixels 1:1
@@ -19,14 +22,27 @@ except Exception:
 
 from control.autostart import enable_autostart, disable_autostart, is_autostart_enabled
 from control.finger_cursor import FingerCursorController
+from control.os_actions import execute_action
 from core.agent_loop import DiabloAgent
-from core.paths import get_env_path, get_config_path, get_ui_path, get_app_dir
+from core.paths import get_env_path, get_config_path, get_ui_path, get_app_dir, get_bundle_dir
 from voice.listener import DiabloListener
 from voice.speaker import DiabloSpeaker
 
+REMOTE_PORT = 8765
 MAIN_WINDOW = None
 CURSOR_CTRL = FingerCursorController()
 AGENT = DiabloAgent(max_steps=10)
+
+
+def get_local_ip() -> str:
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
 
 
 def _ui_set_speaking(active: bool):
@@ -219,11 +235,9 @@ class DiabloAPI:
         env_lines.append("DIABLO_HINDI_VOICE=hi-IN-MadhurNeural\n")
         env_lines.append(f"AUTOSTART={'true' if is_autostart_enabled() else 'false'}\n")
 
-        # Save to resolved env path
         with open(env_file, "w", encoding="utf-8") as f:
             f.writelines(env_lines)
 
-        # Also mirror to app_dir/.env if running as exe or in dist
         app_env = os.path.join(get_app_dir(), ".env")
         if app_env != env_file:
             try:
@@ -265,6 +279,10 @@ class DiabloAPI:
             CURSOR_CTRL.stop()
             return {"active": False}
 
+    def get_remote_info(self) -> dict:
+        ip = get_local_ip()
+        return {"ip": ip, "port": REMOTE_PORT, "url": f"http://{ip}:{REMOTE_PORT}/remote"}
+
     def handle_command(self, text: str) -> str:
         print(f"[COMMAND] {text}")
         threading.Thread(target=_run_agent_task, args=(text,), daemon=True).start()
@@ -280,8 +298,91 @@ class DiabloAPI:
 api_instance = DiabloAPI()
 
 
+class RemoteHandler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        if self.path in ("/", "/remote"):
+            # Check bundle dir first, then app dir
+            remote_path = os.path.join(get_app_dir(), "ui", "remote.html")
+            if not os.path.exists(remote_path):
+                remote_path = os.path.join(get_bundle_dir(), "ui", "remote.html")
+
+            if os.path.exists(remote_path):
+                with open(remote_path, "rb") as f:
+                    body = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(404)
+                self.end_headers()
+        elif self.path == "/api/remote_info":
+            info = api_instance.get_remote_info()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(info).encode("utf-8"))
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(length).decode("utf-8") if length else "{}"
+        try:
+            data = json.loads(raw)
+        except Exception:
+            data = {}
+
+        if self.path == "/api/command":
+            cmd = data.get("command", "")
+            reply = _run_agent_task(cmd)
+            resp = json.dumps({"reply": reply}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(resp)
+        elif self.path == "/api/action":
+            sw, sh = pyautogui.size()
+            result = execute_action(data, sw, sh)
+            _ui_set_subtitle(f"REMOTE ACTION: {result}")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"result": result}).encode("utf-8"))
+        elif self.path == "/api/mouse_move":
+            dx = int(data.get("dx", 0))
+            dy = int(data.get("dy", 0))
+            try:
+                pyautogui.moveRel(dx, dy)
+            except Exception:
+                pass
+            self.send_response(200)
+            self.end_headers()
+        elif self.path == "/api/terminate":
+            self.send_response(200)
+            self.end_headers()
+            threading.Timer(0.2, api_instance.terminate_app).start()
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+
+def start_remote_server():
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", REMOTE_PORT), RemoteHandler)
+        print(f"[REMOTE] Phone Remote Server listening at http://0.0.0.0:{REMOTE_PORT}/remote")
+        server.serve_forever()
+    except Exception as e:
+        print(f"[REMOTE SERVER WARN] {e}")
+
+
 def main():
     global MAIN_WINDOW
+    threading.Thread(target=start_remote_server, daemon=True).start()
 
     ui_path = get_ui_path()
     MAIN_WINDOW = webview.create_window(

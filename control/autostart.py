@@ -20,7 +20,9 @@ def is_autostart_enabled() -> bool:
 
 def enable_autostart() -> bool:
     vbs_path = get_startup_vbs_path()
-    exe_path = os.path.join(BASE_DIR, "dist", "DiabloAI", "DiabloAI.exe")
+    root_exe = os.path.join(BASE_DIR, "DiabloAI.exe")
+    dist_exe = os.path.join(BASE_DIR, "dist", "DiabloAI", "DiabloAI.exe")
+    exe_path = root_exe if os.path.exists(root_exe) else dist_exe
 
     if os.path.exists(exe_path):
         exe_dir = os.path.dirname(exe_path)

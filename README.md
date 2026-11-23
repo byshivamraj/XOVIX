@@ -1,17 +1,18 @@
 # DIABLO AI — Autonomous PC Agent
 
-An elite, fully autonomous Windows AI assistant with multi-engine intelligence (Google Gemini + DeepSeek + Groq), real-time screen automation, code generation, Hindi & English natural voice accents, and air gesture controls.
+An elite, fully autonomous Windows AI assistant with multi-engine intelligence (Google Gemini + DeepSeek + Groq), real-time screen automation, code generation, Hindi & English natural voice accents, phone remote control, and air gesture controls.
 
 ---
 
 ## ⚡ Core Capabilities
 
-- **Standalone PC Executable**: Ready-to-run desktop application (`dist\DiabloAI\DiabloAI.exe` or double-click `Diablo_AI.bat`). No command prompt needed.
+- **Standalone Single PC Executable**: Ready-to-run desktop application directly located at `DiabloAI.exe`. Zero batch files, zero console popup windows. Just double-click to launch.
+- **Phone Remote Web Controller**: Control Diablo from your mobile phone over Wi-Fi. Click `PHONE` on the deck, scan the QR code with your phone camera, and access a mobile touch trackpad, voice microphone, scroll buttons, and live AI responses.
 - **No Prefix Commands**: Talks and acts naturally. No need for `/open`, `command:`, or preset syntax.
 - **Triple AI Engine Setup**:
   - **Google Gemini**: High-speed screen vision, tab closing, and OS automation.
   - **DeepSeek**: Deep reasoning, complex problem solving, and raw intelligence.
-  - **Groq LPU**: Sub-400ms ultra-fast inference, handling unrestricted queries and instant failover.
+  - **Groq LPU**: Sub-200ms ultra-fast inference, handling unrestricted queries and instant failover.
   - Automatic cross-engine failover: if one engine encounters a rate limit or spike, the other takes over instantly with zero downtime.
 - **Bilingual Voice with Native Accent Switching**:
   - **English**: Deep, commanding persona voiced via `en-US-ChristopherNeural`.
@@ -21,7 +22,7 @@ An elite, fully autonomous Windows AI assistant with multi-engine intelligence (
 - **Autonomous Operating System & Screen Control**:
   - **Live Screen Vision**: Reads, analyzes, and inspects active Windows displays.
   - **Tab & Window Control**: Closes tabs (`Ctrl+W`), closes applications (`Alt+F4`), minimizes windows (`Win+D`).
-  - **Multi-Step App Tasks**: Opens native Windows apps (e.g. WhatsApp Desktop, Spotify, Notepad, Chrome), waits for the window to load, searches contacts or terms, types messages, and completes compound workflows autonomously.
+  - **Multi-Step App Tasks**: Opens native Windows apps (e.g. WhatsApp Desktop, Spotify, Notepad, Chrome), waits for the window to load, searches contacts or terms, types messages, and completes compound workflows autonomously without blind clicking.
   - **Code Generation & File Creation**: Writes complete, production-ready code in Python, JavaScript, HTML, C++, etc., and saves scripts directly to your Desktop or project workspace.
 - **Persistent Long-Term Memory**:
   - Remembers your identity, preferences, known contacts, and past commands across sessions in `memory/data/`.
@@ -34,77 +35,47 @@ An elite, fully autonomous Windows AI assistant with multi-engine intelligence (
 
 ## 🖥️ Running the PC App
 
-### Which file is the PC App?
-The compiled, standalone PC application is located at:
+Simply double-click:
 ```
-dist\DiabloAI\DiabloAI.exe
+DiabloAI.exe
 ```
-Or simply double-click:
-```
-Diablo_AI.bat
-```
-in the project folder to launch the standalone PC app immediately.
+right in the `DIABLO_AI` folder. No `.bat` files or terminal commands needed.
+
+---
+
+## 📱 Phone Remote Setup
+1. Launch `DiabloAI.exe`.
+2. Click the **PHONE** button on the bottom-left control deck.
+3. A QR code and local network URL (`http://<PC-IP>:8765/remote`) will appear.
+4. Scan the QR code on your mobile phone (ensure phone and PC are on the same Wi-Fi).
+5. You can now use your phone as a voice mic, touchpad, and remote control for Diablo.
 
 ---
 
 ## 🛠️ Running from Source (Development)
 
-### 1. Requirements
-- Windows 10/11
-- Python 3.10, 3.11, or 3.12
-
-### 2. Setup
 ```powershell
-# Navigate into the project directory
 cd DIABLO_AI
-
-# Create virtual environment
 python -m venv venv
 .\venv\Scripts\Activate.ps1
-
-# Install dependencies
 pip install -r requirements.txt
-```
-
-### 3. Running via Python
-```powershell
 python main.py
 ```
 
-### 4. Unlocking the System
-On the login screen, enter:
-1. **Operator Name**: Your name or callsign (e.g., `Shivam`).
-2. **Google Gemini API Key**: Your Gemini key (for vision and PC control).
-3. **DeepSeek API Key**: Your DeepSeek key (for deep reasoning and chat).
-4. **Groq API Key (Optional)**: For unrestricted 18+ queries and ultra-fast failover.
-
-Keys are verified and securely saved to your local `.env`. Diablo will greet you by name and stand by for voice or text commands.
-
 ---
 
-## 📦 Building Standalone .EXE
-To recompile the PC standalone app:
+## 📁 Git Upload Ready
+
+The repository is pre-configured with `.gitignore` to keep your commits lightweight (<5MB):
+- Large build files (`DiabloAI.exe`, `build/`, `dist/`, `*.spec`) are ignored.
+- Virtual environments (`venv/`) are ignored.
+- Personal secrets (`.env`) and private logs are ignored.
+
+### Push to GitHub:
 ```powershell
-.\build_pc_app.bat
-```
-The output executable will be placed in `dist\DiabloAI\DiabloAI.exe`.
-
----
-
-## 📁 Ready for Git Upload
-
-This repository is pre-configured with a `.gitignore` that excludes large virtual environments, personal API keys, and build artifacts:
-- `.env` and personal API keys are protected and ignored.
-- `venv/` (large ~2GB library folder) is ignored.
-- `build/` and `dist/` are ignored so git commits remain lightweight (<5MB).
-- `memory/data/*.json` user chats are ignored while preserving the directory structure.
-
-### How to push to GitHub:
-```powershell
-git init
 git add .
-git commit -m "Initial commit of Diablo AI"
+git commit -m "feat: complete Diablo AI standalone executable with phone remote and multi-engine intelligence"
 git branch -M main
-git remote add origin https://github.com/<your-username>/<your-repo-name>.git
+git remote add origin https://github.com/<YOUR_USERNAME>/<YOUR_REPO_NAME>.git
 git push -u origin main
 ```

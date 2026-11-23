@@ -19,6 +19,7 @@ __pycache__/
 build/
 dist/
 *.spec
+*.exe
 
 # User Data & History (Keep your private keys & chats off Git)
 memory/data/history.json

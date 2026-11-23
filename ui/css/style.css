@@ -432,3 +432,37 @@ html, body {
 }
 .cam-box.cursor-active #cursor-feed { display: block; }
 .cam-box.cursor-active .cam-placeholder { display: none; }
+
+/* Phone Remote Modal */
+.phone-card {
+  max-width: 420px;
+  text-align: center;
+}
+.qr-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 18px 0;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 12px;
+  box-shadow: 0 0 20px rgba(255, 26, 53, 0.35);
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
+}
+.remote-url {
+  font-family: var(--font-ui);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #ff3344;
+  letter-spacing: 0.08em;
+  margin: 8px 0 4px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.remote-sub-note {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.55);
+  margin-bottom: 16px;
+}
