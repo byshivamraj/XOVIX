@@ -69,44 +69,44 @@ def smart_open(target: str) -> str:
     if low.startswith("http://") or low.startswith("https://") or ('.' in low and ' ' not in low and not low.endswith('.exe')):
         url = t if low.startswith("http") else f"https://{t}"
         webbrowser.open(url)
-        time.sleep(1.2)
+        time.sleep(1.5)
         return f"Opened {url} in browser."
 
-    # 2. Windows Protocol / URI schemes (e.g. whatsapp:, spotify:, calc, etc.)
+    # 2. Windows Protocol / URI schemes
     if low in URI_SCHEMES:
         cmd_target = URI_SCHEMES[low]
         try:
             subprocess.Popen(["cmd", "/c", "start", "", cmd_target], shell=True)
-            time.sleep(1.5)
+            time.sleep(2.0)
             return f"Launched {t} application."
         except Exception:
             pass
 
-    # 3. Check Windows PATH executables (notepad, calc, cmd, code, chrome, msedge, etc.)
+    # 3. Check Windows PATH executables
     exe = shutil.which(low) or shutil.which(f"{low}.exe")
     if exe:
         try:
             subprocess.Popen([exe])
-            time.sleep(1.2)
+            time.sleep(1.8)
             return f"Opened {t} on PC."
         except Exception:
             pass
 
-    # 4. Check Start Menu shortcuts (WhatsApp, Spotify, Discord, VS Code, Slack, etc.)
+    # 4. Check Start Menu shortcuts
     shortcut = _find_start_menu_shortcut(low)
     if shortcut:
         try:
             os.startfile(shortcut)
-            time.sleep(1.8)
+            time.sleep(2.0)
             return f"Opened {t} app on PC."
         except Exception:
             pass
 
-    # 5. Try Windows shell start command (handles many installed store apps and paths)
+    # 5. Try Windows shell start command
     try:
         res = subprocess.run(["cmd", "/c", "start", "", low], shell=True, capture_output=True, timeout=2)
         if res.returncode == 0:
-            time.sleep(1.5)
+            time.sleep(1.8)
             return f"Launched {t} on PC."
     except Exception:
         pass
@@ -114,47 +114,88 @@ def smart_open(target: str) -> str:
     # 6. Web fallback if known site
     if low in WEB_FALLBACKS:
         webbrowser.open(WEB_FALLBACKS[low])
-        time.sleep(1.5)
-        return f"{t} app was opened in browser."
+        time.sleep(1.8)
+        return f"{t} opened in browser."
 
     # 7. Last resort: Google search
     webbrowser.open(f"https://www.google.com/search?q={t}")
-    time.sleep(1.2)
+    time.sleep(1.5)
     return f"Opened search for {t} in browser."
 
 
 def execute_action(action: dict, screen_w: int, screen_h: int) -> str:
     act = str(action.get("action", "")).lower().strip()
 
+    # 1. CLICK ACTIONS (Supports in-place clicks when x/y omitted, e.g. from Phone Remote)
     if act in ("click", "double_click", "right_click"):
-        raw_x = action.get("x", 500)
-        raw_y = action.get("y", 500)
-        x = int((float(raw_x) / 1000.0) * screen_w)
-        y = int((float(raw_y) / 1000.0) * screen_h)
-        # Clamp coordinates inside screen
-        x = max(0, min(screen_w - 1, x))
-        y = max(0, min(screen_h - 1, y))
-
+        clicks = 2 if act == "double_click" else int(action.get("clicks", 1))
         button = action.get("button", "left").lower()
         if act == "right_click":
             button = "right"
 
-        clicks = 2 if act == "double_click" else int(action.get("clicks", 1))
+        # If x and y are NOT provided, click at current cursor position (never jump to center!)
+        if "x" not in action or "y" not in action or action.get("x") is None:
+            pyautogui.click(clicks=clicks, button=button)
+            cur_x, cur_y = pyautogui.position()
+            return f"Clicked {button} at current position ({cur_x}, {cur_y})."
+
+        raw_x = action.get("x")
+        raw_y = action.get("y")
+        x = int((float(raw_x) / 1000.0) * screen_w)
+        y = int((float(raw_y) / 1000.0) * screen_h)
+        x = max(0, min(screen_w - 1, x))
+        y = max(0, min(screen_h - 1, y))
         pyautogui.click(x=x, y=y, clicks=clicks, button=button)
         return f"Clicked {button} at ({x}, {y})."
 
+    # 2. SYSTEM VOLUME CONTROLS (Direct hardware keys, never opens Settings app)
+    if act in ("volume_up", "sound_up"):
+        steps = int(action.get("steps", 6))
+        for _ in range(steps):
+            pyautogui.press("volumeup")
+            time.sleep(0.02)
+        return f"Increased system volume (+{steps})."
+
+    if act in ("volume_down", "sound_down"):
+        steps = int(action.get("steps", 6))
+        for _ in range(steps):
+            pyautogui.press("volumedown")
+            time.sleep(0.02)
+        return f"Decreased system volume (-{steps})."
+
+    if act in ("mute", "unmute", "volume_mute"):
+        pyautogui.press("volumemute")
+        return "Toggled volume mute."
+
+    # 3. ATOMIC APP SEARCH (Focuses search, types query, and selects result)
+    if act in ("search_app", "search"):
+        query = str(action.get("query") or action.get("text") or action.get("target") or "").strip()
+        if query:
+            # Focus search bar
+            pyautogui.hotkey("ctrl", "f")
+            time.sleep(0.25)
+            # Paste query reliably
+            pyperclip.copy(query)
+            time.sleep(0.05)
+            pyautogui.hotkey("ctrl", "v")
+            time.sleep(0.2)
+            pyautogui.press("enter")
+            time.sleep(0.6)
+            return f"Searched and opened '{query}'."
+
+    # 4. CURSOR MOVEMENT
     if act == "move_to":
         raw_x = action.get("x", 500)
         raw_y = action.get("y", 500)
         x = int((float(raw_x) / 1000.0) * screen_w)
         y = int((float(raw_y) / 1000.0) * screen_h)
-        pyautogui.moveTo(x=x, y=y, duration=0.2)
+        pyautogui.moveTo(x=x, y=y, duration=0.15)
         return f"Moved cursor to ({x}, {y})."
 
+    # 5. TYPING & KEY PRESSES
     if act == "type":
         text = str(action.get("text", ""))
         if text:
-            # Clipboard paste provides fast typing and complete Unicode/emoji support
             try:
                 pyperclip.copy(text)
                 time.sleep(0.05)
@@ -163,7 +204,7 @@ def execute_action(action: dict, screen_w: int, screen_h: int) -> str:
                 pyautogui.write(text, interval=0.02)
 
         if action.get("enter", False):
-            time.sleep(0.1)
+            time.sleep(0.12)
             pyautogui.press("enter")
         return f"Typed '{text}'."
 
@@ -179,11 +220,13 @@ def execute_action(action: dict, screen_w: int, screen_h: int) -> str:
         pyautogui.press(key)
         return f"Pressed {key}."
 
+    # 6. SCROLLING
     if act == "scroll":
         amount = int(action.get("amount", -450))
         pyautogui.scroll(amount)
         return f"Scrolled {amount}."
 
+    # 7. CODE & FILE CREATION
     if act in ("create_file", "write_code_file", "save_file"):
         file_path = str(action.get("path") or action.get("filename") or "generated_code.py").strip()
         content = str(action.get("content") or action.get("code") or action.get("text") or "")
@@ -201,9 +244,10 @@ def execute_action(action: dict, screen_w: int, screen_h: int) -> str:
         except Exception as e:
             return f"Failed to save file: {e}"
 
+    # 8. WINDOW & TAB MANAGEMENT
     if act == "close_tab":
         pyautogui.hotkey("ctrl", "w")
-        return "Closed active browser/editor tab."
+        return "Closed active tab."
 
     if act == "close_window":
         pyautogui.hotkey("alt", "f4")
@@ -211,7 +255,7 @@ def execute_action(action: dict, screen_w: int, screen_h: int) -> str:
 
     if act == "minimize_all":
         pyautogui.hotkey("win", "d")
-        return "Toggled desktop (minimize all)."
+        return "Minimized all windows (Desktop)."
 
     if act == "open_app":
         target = str(action.get("target", "")).strip()

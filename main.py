@@ -167,7 +167,7 @@ class DiabloAPI:
             "has_gemini": has_gemini,
             "has_deepseek": has_deepseek,
             "has_groq": has_groq,
-            "has_keys": has_gemini and has_deepseek,
+            "has_keys": (has_gemini and has_deepseek) or (has_gemini and has_groq) or (has_groq and has_deepseek),
             "autostart": is_autostart_enabled(),
         }
 
@@ -325,6 +325,19 @@ class RemoteHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps(info).encode("utf-8"))
+        elif self.path.startswith("/cursor_feed"):
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            try:
+                while CURSOR_CTRL.running:
+                    jpg = CURSOR_CTRL.latest_jpeg
+                    if jpg:
+                        self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
+                    time.sleep(0.04)
+            except Exception:
+                pass
         else:
             self.send_response(404)
             self.end_headers()

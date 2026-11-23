@@ -43,6 +43,7 @@
   const cmdForm = document.getElementById("cmd-form");
   const cmdInput = document.getElementById("cmd-input");
   const videoEl = document.getElementById("gesture-video");
+  const cursorFeed = document.getElementById("cursor-feed");
 
   let isAuthenticated = false;
   let micEnabled = false;
@@ -84,7 +85,7 @@
           btnAutostart.classList.remove("active");
         }
       }
-      if (cfg && cfg.username && cfg.has_gemini && cfg.has_deepseek) {
+      if (cfg && cfg.username && (cfg.has_keys || (cfg.has_gemini && cfg.has_deepseek) || (cfg.has_gemini && cfg.has_groq))) {
         isAuthenticated = true;
         loginOverlay.classList.add("hidden");
         loginGeminiKey.required = false;
@@ -293,6 +294,7 @@
       btnCursor.textContent = "CURSOR: ON";
       btnCursor.classList.add("active");
       camWrapper.classList.add("cursor-active");
+      if (cursorFeed) cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
       camStatusText.textContent = "CURSOR LIVE";
       camStatusText.className = "status-online";
       camBadge.textContent = "BG CURSOR ON";
@@ -312,6 +314,7 @@
       btnCursor.textContent = "CURSOR: OFF";
       btnCursor.classList.remove("active");
       camWrapper.classList.remove("cursor-active");
+      if (cursorFeed) cursorFeed.src = "";
       camStatusText.textContent = "OFFLINE";
       camStatusText.className = "status-offline";
       camBadge.textContent = "CAMERA OFF";

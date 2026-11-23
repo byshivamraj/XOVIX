@@ -1,6 +1,7 @@
 ﻿import json
 import os
 import re
+import time
 from dotenv import load_dotenv
 from core.paths import get_env_path
 from core.prompts import SYSTEM_PROMPT
@@ -163,7 +164,24 @@ class DiabloBrain:
             except Exception as e:
                 err_msg = str(e)
                 print(f"[BRAIN] Gemini note ({model_name}): {err_msg[:75]}")
-                break
+                # Quick retry on transient 503 unavailable / overload
+                if "503" in err_msg or "overloaded" in err_msg.lower():
+                    time.sleep(0.4)
+                    try:
+                        retry_resp = client.models.generate_content(
+                            model=model_name,
+                            contents=contents,
+                            config=types.GenerateContentConfig(
+                                system_instruction=SYSTEM_PROMPT,
+                                response_mime_type="application/json",
+                                temperature=0.3,
+                            ),
+                        )
+                        if retry_resp and retry_resp.text:
+                            return self._parse_json(retry_resp.text)
+                    except Exception:
+                        pass
+                continue
         return None
 
     def _call_groq(self, prompt_text: str, groq_key: str) -> dict | None:
@@ -209,6 +227,15 @@ class DiabloBrain:
             return None
 
     def think(self, user_request: str, memory_context: str, step_log: str, screenshot_bytes: bytes) -> dict:
+        # Fast interception for hardware system volume (never opens Windows Settings app)
+        low_req = (user_request or "").lower().strip()
+        if any(w in low_req for w in ("volume up", "sound up", "awaz badhao", "volume badhao", "sound badha", "increase volume", "volume increase")):
+            return {"thought": "System volume up", "done": True, "reply": "Volume increased.", "action": {"action": "volume_up", "steps": 6}}
+        if any(w in low_req for w in ("volume down", "sound down", "awaz kam", "volume kam", "sound kam", "decrease volume", "volume decrease")):
+            return {"thought": "System volume down", "done": True, "reply": "Volume decreased.", "action": {"action": "volume_down", "steps": 6}}
+        if any(w in low_req for w in ("mute", "unmute", "volume mute", "sound band", "awaz band", "shant")):
+            return {"thought": "System mute toggle", "done": True, "reply": "Mute toggled.", "action": {"action": "mute"}}
+
         provider, gemini_key, deepseek_key, groq_key = self._load_env()
         prompt_text = (
             f"=== CONTEXT & MEMORY ===\n{memory_context}\n\n"
