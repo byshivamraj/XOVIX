@@ -1,0 +1,557 @@
+﻿(() => {
+  /* =========================================================
+     1. EASY CONFIG â€” Edit counts, blood drips, and face size
+     ========================================================= */
+  const CONFIG = {
+    SWORD_COUNT: 900,
+    IDLE_SHAPES: ["DIABLO_TEXT", "VORTEX", "SPHERE", "WINGS"],
+    HAND_SCALE_X: 16,
+    HAND_SCALE_Y: 11,
+    HAND_SCALE_Z: 10,
+    BLOOD_STREAKS: 22,
+    BLOOD_DROPS: 32,
+    FACE_SWORD_SCALE: 0.78
+  };
+
+  const HAND_BONES = [
+    [0, 1], [1, 2], [2, 3], [3, 4],
+    [0, 5], [5, 6], [6, 7], [7, 8],
+    [5, 9], [9, 10], [10, 11], [11, 12],
+    [9, 13], [13, 14], [14, 15], [15, 16],
+    [13, 17], [17, 18], [18, 19], [19, 20],
+    [0, 17]
+  ];
+
+  /* =========================================================
+     2. FAST DRIPPING BLOOD BACKGROUND (30 FPS, No Gradients)
+     ========================================================= */
+  const bloodCanvas = document.getElementById("blood-canvas");
+  const bCtx = bloodCanvas.getContext("2d");
+
+  function resizeBloodCanvas() {
+    bloodCanvas.width = window.innerWidth;
+    bloodCanvas.height = window.innerHeight;
+  }
+  resizeBloodCanvas();
+
+  const bloodStreaks = Array.from({ length: CONFIG.BLOOD_STREAKS }, () => ({
+    x: Math.random() * window.innerWidth,
+    len: 40 + Math.random() * 160,
+    width: 2 + Math.random() * 4.5,
+    speed: 0.45 + Math.random() * 0.9,
+    maxLen: 180 + Math.random() * 360,
+    alpha: 0.25 + Math.random() * 0.35
+  }));
+
+  const bloodDrops = Array.from({ length: CONFIG.BLOOD_DROPS }, () => ({
+    x: Math.random() * window.innerWidth,
+    y: Math.random() * window.innerHeight,
+    r: 1.5 + Math.random() * 2.8,
+    vy: 2.2 + Math.random() * 3.5,
+    alpha: 0.2 + Math.random() * 0.35
+  }));
+
+  let bloodFrame = 0;
+  function renderBloodBackground() {
+    bloodFrame++;
+    if (bloodFrame % 2 !== 0) return; // Run at 30 FPS to save CPU
+
+    const w = bloodCanvas.width;
+    const h = bloodCanvas.height;
+    bCtx.clearRect(0, 0, w, h);
+    bCtx.lineCap = "round";
+
+    for (let i = 0; i < bloodStreaks.length; i++) {
+      const st = bloodStreaks[i];
+      st.len += st.speed;
+      if (st.len > st.maxLen) {
+        st.len = 20 + Math.random() * 40;
+        st.x = Math.random() * w;
+      }
+      bCtx.strokeStyle = `rgba(155, 8, 22, ${st.alpha})`;
+      bCtx.lineWidth = st.width;
+      bCtx.beginPath();
+      bCtx.moveTo(st.x, -4);
+      bCtx.lineTo(st.x, st.len);
+      bCtx.stroke();
+
+      bCtx.fillStyle = `rgba(195, 12, 30, ${st.alpha})`;
+      bCtx.beginPath();
+      bCtx.arc(st.x, st.len, st.width * 0.72, 0, Math.PI * 2);
+      bCtx.fill();
+    }
+
+    for (let i = 0; i < bloodDrops.length; i++) {
+      const d = bloodDrops[i];
+      d.y += d.vy;
+      if (d.y > h + 20) {
+        d.y = -15;
+        d.x = Math.random() * w;
+      }
+      bCtx.fillStyle = `rgba(180, 10, 26, ${d.alpha})`;
+      bCtx.beginPath();
+      bCtx.ellipse(d.x, d.y, d.r * 0.7, d.r * 1.7, 0, 0, Math.PI * 2);
+      bCtx.fill();
+    }
+  }
+
+  /* =========================================================
+     3. HIGH-FPS THREE.JS SCENE & SWORD MESH
+     ========================================================= */
+  const canvas = document.getElementById("diablo-canvas");
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(1); // Locked to 1 for buttery 60 FPS on integrated GPU
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 200);
+  camera.position.set(0, 0, 18);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+  const keyLight = new THREE.DirectionalLight(0xffffff, 0.9);
+  keyLight.position.set(6, 10, 14);
+  scene.add(keyLight);
+  const redRim = new THREE.DirectionalLight(0xff1a35, 0.5);
+  redRim.position.set(-10, -6, -8);
+  scene.add(redRim);
+
+  function createSwordGeometry() {
+    const verts = [];
+    const pushTri = (a, b, c) => verts.push(...a, ...b, ...c);
+
+    const tip = [0, 1.18, 0];
+    const bL = [-0.072, 0.05, 0], bR = [0.072, 0.05, 0];
+    const bF = [0, 0.05, 0.036], bB = [0, 0.05, -0.036];
+    pushTri(bL, bF, tip); pushTri(bF, bR, tip);
+    pushTri(bR, bB, tip); pushTri(bB, bL, tip);
+
+    const gL = [-0.21, 0.03, 0], gR = [0.21, 0.03, 0];
+    const gT = [0, 0.09, 0.025], gB = [0, -0.03, 0.025];
+    const gTB = [0, 0.09, -0.025], gBB = [0, -0.03, -0.025];
+    pushTri(gL, gB, gT); pushTri(gR, gT, gB);
+    pushTri(gL, gTB, gBB); pushTri(gR, gBB, gTB);
+
+    const pTip = [0, -0.32, 0];
+    const hL = [-0.032, 0, 0], hR = [0.032, 0, 0];
+    const hF = [0, 0, 0.022], hB = [0, 0, -0.022];
+    pushTri(hL, pTip, hF); pushTri(hF, pTip, hR);
+    pushTri(hR, pTip, hB); pushTri(hB, pTip, hL);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // MeshLambertMaterial is 3x faster than MeshStandardMaterial while staying crisp
+  const swordMat = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    side: THREE.DoubleSide
+  });
+
+  const swordMesh = new THREE.InstancedMesh(createSwordGeometry(), swordMat, CONFIG.SWORD_COUNT);
+  swordMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  const tmpColor = new THREE.Color(0xffffff);
+  for (let i = 0; i < CONFIG.SWORD_COUNT; i++) {
+    swordMesh.setColorAt(i, tmpColor);
+  }
+  scene.add(swordMesh);
+
+  /* =========================================================
+     4. GENERATE "DIABLO AI" TEXT POINTS & DEVIL FACE POINTS
+     ========================================================= */
+  function generateTextPoints(text, count) {
+    const c = document.createElement("canvas");
+    c.width = 600;
+    c.height = 140;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 84px 'Cinzel Decorative', Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, c.width / 2, c.height / 2);
+
+    const img = ctx.getImageData(0, 0, c.width, c.height).data;
+    const valid = [];
+    for (let y = 0; y < c.height; y += 2) {
+      for (let x = 0; x < c.width; x += 2) {
+        if (img[(y * c.width + x) * 4] > 128) {
+          valid.push([
+            ((x / c.width) - 0.5) * 18.5,
+            (0.5 - (y / c.height)) * 4.4
+          ]);
+        }
+      }
+    }
+
+    const pts = [];
+    for (let i = 0; i < count; i++) {
+      const pick = valid[Math.floor((i / count) * valid.length)] || [0, 0];
+      pts.push(new THREE.Vector3(pick[0], pick[1], (Math.random() - 0.5) * 0.4));
+    }
+    return pts;
+  }
+
+  const diabloTextPoints = generateTextPoints("DIABLO AI", CONFIG.SWORD_COUNT);
+
+  const swords = [];
+  for (let i = 0; i < CONFIG.SWORD_COUNT; i++) {
+    // Spawn directly near the DIABLO AI text so it forms cleanly on startup
+    const tp = diabloTextPoints[i];
+    swords.push({
+      pos: new THREE.Vector3(tp.x + (Math.random() - 0.5) * 2, tp.y + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3),
+      vel: new THREE.Vector3(),
+      dir: new THREE.Vector3(0, 1, 0),
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.6 + Math.random() * 1.2,
+      baseScale: 0.36 + Math.random() * 0.55,
+      scaleAmp: 0.18 + Math.random() * 0.3,
+      randA: Math.random(),
+      randB: Math.random(),
+      randC: Math.random(),
+      role: "MASK"
+    });
+  }
+
+  const devilFacePoints = [];
+  for (let i = 0; i < CONFIG.SWORD_COUNT; i++) {
+    let x = 0, y = 0, z = 0, role = "MASK";
+    const depthLayer = (Math.random() - 0.5) * 0.65;
+    const ratio = i / CONFIG.SWORD_COUNT;
+
+    if (ratio < 0.42) {
+      const u = ((i * 137.5) % 360) * (Math.PI / 180);
+      const v = (ratio / 0.42) * 2 - 1;
+      const jawTaper = v < 0 ? 1 - Math.abs(v) * 0.45 : 1 - v * 0.1;
+      const cheekBulge = Math.exp(-Math.pow((v - 0.05) * 3, 2)) * 0.85;
+      const rX = (4.3 * Math.sqrt(Math.max(0.05, 1 - v * v * 0.85)) * jawTaper) + cheekBulge;
+      x = Math.cos(u) * rX;
+      y = v * 5.6;
+      z = Math.abs(Math.sin(u)) * 2.8 + depthLayer;
+      role = "MASK";
+    } else if (ratio < 0.63) {
+      const isRight = i % 2 === 0;
+      const side = isRight ? 1 : -1;
+      const t = (ratio - 0.42) / 0.21;
+      const radius = (1 - t * 0.78) * 1.05;
+      const twist = (i * 2.3) % (Math.PI * 2);
+      x = side * (1.75 + t * 3.1 - Math.pow(t, 2.2) * 1.4) + Math.cos(twist) * radius;
+      y = 3.5 + t * 4.5 + Math.sin(t * Math.PI) * 0.55;
+      z = 1.2 - t * 1.3 + Math.sin(twist) * radius;
+      role = "HORN";
+    } else if (ratio < 0.75) {
+      const isRight = i % 2 === 0;
+      const side = isRight ? 1 : -1;
+      const t = ((ratio - 0.63) / 0.12) * Math.PI * 2;
+      const rx = 1.15 * Math.cos(t);
+      const ry = 0.38 * Math.sin(t);
+      const tilt = side * 0.42;
+      x = side * 1.75 + rx * Math.cos(tilt) - ry * Math.sin(tilt);
+      y = 1.3 + rx * Math.sin(tilt) + ry * Math.cos(tilt);
+      z = 3.15 + depthLayer * 0.5;
+      role = "EYE";
+    } else if (ratio < 0.81) {
+      const t = (ratio - 0.75) / 0.06;
+      x = (Math.random() - 0.5) * (0.25 + t * 0.65);
+      y = 1.15 - t * 2.1;
+      z = 3.25 + (1 - Math.abs(t - 0.7)) * 0.55;
+      role = "NOSE";
+    } else {
+      const isLower = i % 2 === 0;
+      const t = ((ratio - 0.81) / 0.19) * 2 - 1;
+      const grinCurve = Math.pow(t, 2) * 0.75;
+      x = t * 2.35;
+      y = -2.0 + grinCurve + (isLower ? -0.32 : 0.18) + (Math.random() - 0.5) * 0.25;
+      z = 2.95 - Math.abs(t) * 0.55 + depthLayer * 0.4;
+      role = isLower ? "JAW_LOWER" : "JAW_UPPER";
+    }
+
+    swords[i].role = role;
+    devilFacePoints.push(new THREE.Vector3(x, y, z));
+  }
+
+  /* =========================================================
+     5. ZERO-ALLOCATION FORMATIONS
+     ========================================================= */
+  const tempPos = new THREE.Vector3();
+  const tempDir = new THREE.Vector3();
+  const ptA = new THREE.Vector3();
+  const ptB = new THREE.Vector3();
+  const velNorm = new THREE.Vector3();
+  const handCenters = [new THREE.Vector3(), new THREE.Vector3()];
+  const prevHandCenters = [new THREE.Vector3(), new THREE.Vector3()];
+  const handVelocities = [new THREE.Vector3(), new THREE.Vector3()];
+
+  function landmarkToWorld(lm, out) {
+    return out.set(
+      (0.5 - lm.x) * CONFIG.HAND_SCALE_X,
+      (0.5 - lm.y) * CONFIG.HAND_SCALE_Y,
+      -lm.z * CONFIG.HAND_SCALE_Z
+    );
+  }
+
+  const Formations = {
+    DIABLO_TEXT(i, t) {
+      const tp = diabloTextPoints[i];
+      const s = swords[i];
+      tempPos.set(
+        tp.x + Math.sin(t * 1.5 + s.phase) * 0.04,
+        tp.y + Math.cos(t * 1.4 + s.phase) * 0.04,
+        tp.z
+      );
+      tempDir.set(0, 1, 0);
+      return true; // has custom dir
+    },
+
+    HAND_MIMIC(i, t, state) {
+      const hands = state.handsLandmarks;
+      const handCount = hands.length;
+      const half = CONFIG.SWORD_COUNT >> 1;
+      const handIdx = handCount === 2 ? (i < half ? 0 : 1) : 0;
+      const localIdx = handCount === 2 ? (i % half) : i;
+      const lm = hands[handIdx];
+
+      const bone = HAND_BONES[localIdx % HAND_BONES.length];
+      const s = swords[i];
+
+      landmarkToWorld(lm[bone[0]], ptA);
+      landmarkToWorld(lm[bone[1]], ptB);
+
+      tempPos.lerpVectors(ptA, ptB, s.randA);
+      tempPos.x += (s.randB - 0.5) * 0.24;
+      tempPos.y += (s.randC - 0.5) * 0.24;
+      tempPos.z += Math.sin(t * 2 + s.phase) * 0.14;
+
+      tempDir.subVectors(ptB, ptA).normalize();
+      return true;
+    },
+
+    DEVIL_FACE(i, t, state) {
+      const s = swords[i];
+      const fp = devilFacePoints[i];
+      tempPos.copy(fp);
+      if (s.role === "JAW_LOWER") tempPos.y -= state.audioLevel * 1.6;
+      tempPos.x += Math.sin(t * 1.5 + s.phase) * 0.05;
+      tempPos.y += Math.cos(t * 1.4 + s.phase) * 0.05;
+      return false;
+    },
+
+    VORTEX(i, t, state) {
+      const s = swords[i];
+      const ratio = i / CONFIG.SWORD_COUNT;
+      const arm = i % 5;
+      const angle = ratio * Math.PI * 10 + t * (0.45 + s.randA * 0.4) + (arm * Math.PI * 2) / 5;
+      const radius = 2.2 + ratio * 7.8;
+      tempPos.set(
+        state.mousePos.x * 0.5 + Math.cos(angle) * radius,
+        state.mousePos.y * 0.5 + Math.sin(angle * 2 + t + s.phase) * 2.2 + (s.randB - 0.5) * 3.0,
+        Math.sin(angle) * radius * 0.75
+      );
+      return false;
+    },
+
+    SPHERE(i, t, state) {
+      const s = swords[i];
+      const ratio = i / CONFIG.SWORD_COUNT;
+      const phi = Math.acos(1 - 2 * ratio);
+      const theta = Math.PI * (1 + Math.sqrt(5)) * i + t * (0.4 + s.randA * 0.3);
+      const r = 3.6 + Math.sin(t * 2.2 + s.phase) * 0.55;
+      tempPos.set(
+        state.mousePos.x * 0.5 + r * Math.sin(phi) * Math.cos(theta),
+        state.mousePos.y * 0.5 + r * Math.cos(phi),
+        r * Math.sin(phi) * Math.sin(theta)
+      );
+      return false;
+    },
+
+    WINGS(i, t, state) {
+      const s = swords[i];
+      const side = i % 2 === 0 ? 1 : -1;
+      const half = CONFIG.SWORD_COUNT >> 1;
+      const u = (i % half) / half;
+      const flap = Math.sin(t * 2.2 - u * 2.5) * 1.2;
+      const span = 1.5 + u * 8.5;
+      const height = Math.sin(u * Math.PI) * 5.2 - (1 - u) * 1.2 + (s.randB - 0.5) * 1.8;
+      tempPos.set(
+        state.mousePos.x * 0.5 + side * span,
+        state.mousePos.y * 0.5 + height + flap * u,
+        -u * 2.2 + Math.cos(t * 1.8 + s.phase) * 0.8
+      );
+      return false;
+    }
+  };
+
+  /* =========================================================
+     6. MAIN ANIMATION LOOP & PUBLIC API
+     ========================================================= */
+  const state = {
+    shape: "DIABLO_TEXT",     // Starts as "DIABLO AI" written in swords
+    handMode: "MIMIC",
+    forceFace: false,
+    audioLevel: 0,
+    voiceActive: false,
+    handsLandmarks: [],
+    handsClosed: false,
+    gestureName: "STANDBY",
+    mousePos: new THREE.Vector3(0, 0, 0)
+  };
+
+  window.addEventListener("mousemove", (e) => {
+    state.mousePos.set(
+      ((e.clientX / window.innerWidth) * 2 - 1) * 6,
+      (-(e.clientY / window.innerHeight) * 2 + 1) * 4,
+      0
+    );
+  });
+
+  window.addEventListener("resize", () => {
+    resizeBloodCanvas();
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  const dummy = new THREE.Object3D();
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const lookVec = new THREE.Vector3();
+  const clock = new THREE.Clock();
+
+  function getActiveMode() {
+    if (state.voiceActive || state.forceFace || state.handsClosed) return "DEVIL_FACE";
+    if (state.handsLandmarks.length > 0) {
+      return state.handsLandmarks.length >= 2 ? "WATER_FLOW" : "HAND_MIMIC";
+    }
+    return state.shape;
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const t = clock.getElapsedTime();
+
+    renderBloodBackground();
+
+    const activeHands = state.handsLandmarks.length;
+    for (let h = 0; h < activeHands; h++) {
+      landmarkToWorld(state.handsLandmarks[h][9], handCenters[h]);
+      handVelocities[h].subVectors(handCenters[h], prevHandCenters[h]).clampLength(0, 1.5);
+      prevHandCenters[h].copy(handCenters[h]);
+    }
+
+    const mode = getActiveMode();
+    const formationFn = Formations[mode] || Formations.DIABLO_TEXT;
+
+    for (let i = 0; i < CONFIG.SWORD_COUNT; i++) {
+      const s = swords[i];
+
+      if (mode === "WATER_FLOW") {
+        s.vel.x += Math.sin(s.pos.y * 0.45 + t * 1.4 + s.phase) * 0.012;
+        s.vel.y += Math.cos(s.pos.x * 0.45 + t * 1.2 + s.phase) * 0.012;
+        s.vel.z += Math.sin(s.pos.x * 0.3 + t + s.phase) * 0.008;
+
+        for (let h = 0; h < activeHands; h++) {
+          const hc = handCenters[h];
+          const hv = handVelocities[h];
+          const dx = s.pos.x - hc.x;
+          const dy = s.pos.y - hc.y;
+          const dz = s.pos.z - hc.z;
+          const distSq = dx * dx + dy * dy + dz * dz;
+
+          if (distSq < 42.25) { // 6.5^2
+            const dist = Math.sqrt(distSq) + 0.001;
+            const influence = 1 - dist / 6.5;
+            s.vel.x += hv.x * influence * 0.32 + (-dy / dist) * influence * 0.045;
+            s.vel.y += hv.y * influence * 0.32 + (dx / dist) * influence * 0.045;
+          }
+        }
+
+        s.vel.x -= s.pos.x * 0.0025;
+        s.vel.y -= s.pos.y * 0.0025;
+        s.vel.z -= s.pos.z * 0.004;
+        s.vel.multiplyScalar(0.94);
+        s.pos.add(s.vel);
+
+        if (s.vel.lengthSq() > 0.0002) {
+          velNorm.copy(s.vel).normalize();
+          s.dir.lerp(velNorm, 0.2).normalize();
+        }
+      } else {
+        const hasDir = formationFn(i, t, state);
+        const lerpSpeed = mode === "HAND_MIMIC" ? 0.2 : mode === "DIABLO_TEXT" ? 0.14 : mode === "DEVIL_FACE" ? 0.12 : 0.06;
+        s.vel.subVectors(tempPos, s.pos).multiplyScalar(lerpSpeed);
+        s.pos.add(s.vel);
+
+        if (hasDir) {
+          s.dir.lerp(tempDir, 0.22).normalize();
+        } else if (mode === "DEVIL_FACE") {
+          lookVec.set(s.pos.x * 0.15, s.pos.y * 0.15, 7).sub(s.pos).normalize();
+          s.dir.lerp(lookVec, 0.16).normalize();
+        } else if (s.vel.lengthSq() > 0.0001) {
+          velNorm.copy(s.vel).normalize();
+          s.dir.lerp(velNorm, 0.14).normalize();
+        }
+      }
+
+      let scale = s.baseScale + Math.sin(t * s.speed * 2.0 + s.phase) * s.scaleAmp;
+      if (mode === "DIABLO_TEXT") scale = 0.34;
+      else if (mode === "HAND_MIMIC") scale = 0.36 + s.randA * 0.24;
+      else if (mode === "DEVIL_FACE") {
+        scale = s.role === "HORN"
+          ? CONFIG.FACE_SWORD_SCALE * 1.15
+          : CONFIG.FACE_SWORD_SCALE + state.audioLevel * 0.25;
+      }
+      scale = Math.max(0.2, scale);
+
+      dummy.position.copy(s.pos);
+      dummy.quaternion.setFromUnitVectors(upVec, s.dir);
+      dummy.scale.set(scale, scale * 1.12, scale);
+      dummy.updateMatrix();
+      swordMesh.setMatrixAt(i, dummy.matrix);
+
+      // Black <-> White shift with movement
+      const speed = s.vel.length();
+      const brightness = mode === "DIABLO_TEXT"
+        ? 0.78 + 0.22 * Math.sin(t * 2.5 + s.phase)
+        : Math.min(1, Math.max(0.08, (0.5 + 0.5 * Math.sin(t * 2.2 + s.phase + speed * 7)) * 0.65 + Math.min(1, speed * 2.2) * 0.55));
+      tmpColor.setRGB(brightness, brightness, brightness);
+      swordMesh.setColorAt(i, tmpColor);
+    }
+
+    swordMesh.instanceMatrix.needsUpdate = true;
+    if (swordMesh.instanceColor) swordMesh.instanceColor.needsUpdate = true;
+    renderer.render(scene, camera);
+  }
+
+  animate();
+
+  window.DiabloGraphics = {
+    state,
+    getActiveMode,
+    toggleHandMode() {
+      state.handMode = state.handMode === "MIMIC" ? "FLOW" : "MIMIC";
+      return state.handMode;
+    },
+    cycleShape() {
+      const idx = (CONFIG.IDLE_SHAPES.indexOf(state.shape) + 1) % CONFIG.IDLE_SHAPES.length;
+      state.shape = CONFIG.IDLE_SHAPES[idx];
+      return state.shape;
+    },
+    setShape(name) {
+      if (CONFIG.IDLE_SHAPES.includes(name)) state.shape = name;
+    },
+    setForceFace(enabled) {
+      state.forceFace = enabled;
+    },
+    setAudio(active, level = 0) {
+      state.voiceActive = active;
+      state.audioLevel = Math.min(1, Math.max(0, level));
+    },
+    setHands(landmarksList, closed, gestureName) {
+      state.handsLandmarks = landmarksList || [];
+      state.handsClosed = closed;
+      state.gestureName = gestureName || "STANDBY";
+    }
+  };
+})();

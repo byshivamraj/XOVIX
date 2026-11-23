@@ -1,0 +1,40 @@
+﻿# Secrets & Local Config
+.env
+.env.local
+*.env
+
+# Python Virtual Environments
+venv/
+env/
+ENV/
+.venv/
+
+# Python Cache & Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# PyInstaller & Build Outputs (Standalone PC App)
+build/
+dist/
+*.spec
+
+# User Data & History (Keep your private keys & chats off Git)
+memory/data/history.json
+memory/data/facts.json
+memory/data/user_config.json
+!memory/data/.gitkeep
+
+# Temporary & Media Files
+logs/
+*.log
+tmp/
+*.tmp
+*.mp3
+
+# IDE & OS Artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

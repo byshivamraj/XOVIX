@@ -1,0 +1,125 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DIABLO AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <canvas id="blood-canvas"></canvas>
+  <canvas id="diablo-canvas"></canvas>
+
+  <!-- Strict Login / Settings Overlay -->
+  <div id="login-overlay" class="modal-overlay">
+    <form id="login-form" class="modal-card">
+      <h2>DIABLO <span>AI</span></h2>
+      <p class="modal-sub">OPERATOR IDENTITY & DUAL AI ENGINES REQUIRED</p>
+
+      <label for="login-username">OPERATOR NAME *</label>
+      <input type="text" id="login-username" placeholder="Enter your name..." required autocomplete="off" />
+
+      <label for="login-gemini-key">GOOGLE GEMINI API KEY (VISION & ACTIONS) *</label>
+      <input type="password" id="login-gemini-key" placeholder="Enter Gemini API key..." required autocomplete="off" />
+
+      <label for="login-deepseek-key">DEEPSEEK API KEY (REASONING & CHAT) *</label>
+      <input type="password" id="login-deepseek-key" placeholder="Enter DeepSeek API key (sk-...)..." required autocomplete="off" />
+
+      <label for="login-groq-key">GROQ API KEY (OPTIONAL - ULTRA-FAST & 18+ UNCENSORED)</label>
+      <input type="password" id="login-groq-key" placeholder="Enter Groq API key (gsk_...)..." autocomplete="off" />
+      <p id="login-error" class="modal-error"></p>
+
+      <div class="modal-actions">
+        <button type="submit" class="primary-btn">UNLOCK DIABLO</button>
+        <button type="button" id="btn-login-cancel" class="secondary-btn hidden">CANCEL</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- LEFT SIDEBAR -->
+  <aside class="left-sidebar">
+    <div class="panel-header">
+      <span>• 01 SYSTEM DIAGNOSTICS</span>
+      <span class="status-live">LIVE</span>
+    </div>
+
+    <div class="diag-block">
+      <div class="diag-row"><span>CPU CORE LOAD</span><span id="cpu-val">18%</span></div>
+      <div class="bar-track"><div class="bar-fill" id="cpu-bar" style="width: 18%"></div></div>
+
+      <div class="diag-row"><span>RAM ALLOCATION</span><span id="ram-val">42%</span></div>
+      <div class="bar-track"><div class="bar-fill" id="ram-bar" style="width: 42%"></div></div>
+    </div>
+
+    <div class="panel-header sub-header">
+      <span>• OVERLORD TELEMETRY</span>
+    </div>
+
+    <div class="tele-block">
+      <div class="tele-row"><span>OPERATOR</span><span id="tele-operator">LOCKED</span></div>
+      <div class="tele-row"><span>AI ENGINE</span><span id="tele-engine">GEMINI</span></div>
+      <div class="tele-row"><span>HAND MODE</span><span id="tele-mode">STANDBY</span></div>
+    </div>
+
+    <div class="panel-header sub-header">
+      <span>• CONTROL DECK</span>
+    </div>
+
+    <div class="quick-deck">
+      <button id="btn-mic" class="deck-btn">MIC: OFF</button>
+      <button id="btn-hand" class="deck-btn">CAM: OFF</button>
+      <button id="btn-cursor" class="deck-btn">CURSOR: OFF</button>
+      <button id="btn-autostart" class="deck-btn active">BOOT: ON</button>
+      <button id="btn-settings" class="deck-btn">SETTINGS</button>
+      <button id="btn-terminate" class="deck-btn danger">TERMINATE</button>
+    </div>
+  </aside>
+
+  <!-- RIGHT CAMERA PANEL -->
+  <aside class="right-cam-panel" id="right-cam-panel">
+    <div class="panel-header">
+      <span>• 02 HAND & CURSOR CAMERA</span>
+      <span id="cam-status-text" class="status-offline">OFFLINE</span>
+    </div>
+
+    <div class="cam-box" id="cam-wrapper">
+      <video id="gesture-video" playsinline></video>
+      <button id="btn-cam-toggle-size" class="cam-size-btn" type="button">BIG CAM</button>
+      <div id="cam-placeholder" class="cam-placeholder">
+        <p class="cam-off-title" id="cam-off-title">CAMERA IS OFF</p>
+        <p class="cam-off-sub" id="cam-off-sub">Click [ CAM: OFF ] or [ CURSOR: OFF ] to start.</p>
+      </div>
+      <span id="cam-badge" class="cam-badge">CAMERA OFF</span>
+    </div>
+
+    <div class="gesture-guide" id="gesture-guide">
+      <p><b>1 HAND:</b> Swords copy your exact hand shape</p>
+      <p><b>2 HANDS:</b> Water Flow mode — swirl freely</p>
+      <p><b>CLOSED FIST:</b> Summon Diablo Devil Face</p>
+    </div>
+  </aside>
+
+  <!-- Bottom Command Bar -->
+  <div class="hud">
+    <div class="hud-center-log">
+      <p id="ai-subtitle">Awaiting command...</p>
+    </div>
+    <footer class="hud-bottom">
+      <form id="cmd-form" class="cmd-bar">
+        <input type="text" id="cmd-input" placeholder="Command Diablo..." autocomplete="off" />
+        <button type="submit">SEND</button>
+      </form>
+    </footer>
+  </div>
+
+  <script src="js/graphics.js"></script>
+  <script src="js/bridge.js"></script>
+</body>
+</html>
+
