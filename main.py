@@ -1,4 +1,4 @@
-﻿import ctypes
+import ctypes
 import json
 import os
 import socket
@@ -45,32 +45,25 @@ def get_local_ip() -> str:
         return "127.0.0.1"
 
 
-CURRENT_SUBTITLE = "Awaiting command..."
-IS_SPEAKING = False
-
-
-def _eval_js_async(code: str):
+def _eval_js_safe(code: str):
     if not MAIN_WINDOW:
         return
-    def _run():
+    def _worker():
         try:
             MAIN_WINDOW.evaluate_js(code)
         except Exception:
             pass
-    threading.Thread(target=_run, daemon=True).start()
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 def _ui_set_speaking(active: bool):
-    global IS_SPEAKING
-    IS_SPEAKING = active
     lvl = 0.65 if active else 0.0
-    _eval_js_async(f"if(window.diabloUI && window.diabloUI.setSpeaking) window.diabloUI.setSpeaking({'true' if active else 'false'}, {lvl});")
+    _eval_js_safe(f"if(window.diabloUI && window.diabloUI.setSpeaking) window.diabloUI.setSpeaking({'true' if active else 'false'}, {lvl});")
 
 
 def _ui_set_subtitle(msg: str):
-    global CURRENT_SUBTITLE
-    CURRENT_SUBTITLE = str(msg)
-    _eval_js_async(f"if(window.diabloUI && window.diabloUI.setSubtitle) window.diabloUI.setSubtitle({json.dumps(str(msg))});")
+    safe_msg = json.dumps(str(msg))
+    _eval_js_safe(f"if(window.diabloUI && window.diabloUI.setSubtitle) window.diabloUI.setSubtitle({safe_msg});")
 
 
 SPEAKER = DiabloSpeaker(on_speaking_change=_ui_set_speaking)
@@ -178,7 +171,7 @@ class DiabloAPI:
             "has_gemini": has_gemini,
             "has_deepseek": has_deepseek,
             "has_groq": has_groq,
-            "has_keys": (has_gemini and has_deepseek) or (has_gemini and has_groq) or (has_groq and has_deepseek),
+            "has_keys": has_gemini and has_deepseek,
             "autostart": is_autostart_enabled(),
         }
 
@@ -284,15 +277,7 @@ class DiabloAPI:
 
     def toggle_cursor(self, enable: bool) -> dict:
         if enable:
-            CURSOR_CTRL.start(enable_cursor=True)
-            return {"active": True}
-        else:
-            CURSOR_CTRL.stop()
-            return {"active": False}
-
-    def toggle_camera(self, enable: bool) -> dict:
-        if enable:
-            CURSOR_CTRL.start(enable_cursor=True)
+            CURSOR_CTRL.start()
             return {"active": True}
         else:
             CURSOR_CTRL.stop()
@@ -338,25 +323,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
             else:
                 self.send_response(404)
                 self.end_headers()
-        elif self.path == "/api/state":
-            state = {
-                "subtitle": CURRENT_SUBTITLE,
-                "is_speaking": IS_SPEAKING,
-                "cam_running": CURSOR_CTRL.running,
-                "cursor_enabled": CURSOR_CTRL.cursor_enabled,
-                "mic_running": LISTENER.running,
-            }
-            body = json.dumps(state).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(body)
         elif self.path == "/api/remote_info":
             info = api_instance.get_remote_info()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(json.dumps(info).encode("utf-8"))
         elif self.path.startswith("/cursor_feed"):
@@ -365,35 +335,21 @@ class RemoteHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
             self.send_header("Pragma", "no-cache")
             self.send_header("Expires", "0")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             try:
-                # 1. Immediate initial frame so HTTP client never triggers timeout or onerror
-                init_jpg = CURSOR_CTRL.latest_jpeg or CURSOR_CTRL._make_standby_frame()
-                if init_jpg:
-                    chunk = (
-                        b"--frame\r\n"
-                        b"Content-Type: image/jpeg\r\n"
-                        b"Content-Length: " + str(len(init_jpg)).encode("ascii") + b"\r\n\r\n"
-                        + init_jpg + b"\r\n"
-                    )
-                    self.wfile.write(chunk)
-                    self.wfile.flush()
-
                 while CURSOR_CTRL.running:
-                    jpg = CURSOR_CTRL.latest_jpeg
-                    if jpg:
-                        chunk = (
-                            b"--frame\r\n"
-                            b"Content-Type: image/jpeg\r\n"
-                            b"Content-Length: " + str(len(jpg)).encode("ascii") + b"\r\n\r\n"
-                            + jpg + b"\r\n"
-                        )
-                        self.wfile.write(chunk)
-                        self.wfile.flush()
-                    time.sleep(0.033)
+                    jpeg = CURSOR_CTRL.latest_jpeg
+                    if jpeg:
+                        self.wfile.write(b"--frame\r\n")
+                        self.send_header("Content-Type", "image/jpeg")
+                        self.send_header("Content-Length", str(len(jpeg)))
+                        self.end_headers()
+                        self.wfile.write(jpeg)
+                        self.wfile.write(b"\r\n")
+                    time.sleep(0.035)
             except Exception:
                 pass
+            return
         else:
             self.send_response(404)
             self.end_headers()
@@ -406,30 +362,14 @@ class RemoteHandler(BaseHTTPRequestHandler):
         except Exception:
             data = {}
 
-        if self.path in ("/api/command", "/api/chat"):
-            cmd = data.get("command") or data.get("text") or ""
-            threading.Thread(target=_run_agent_task, args=(cmd,), daemon=True).start()
+        if self.path == "/api/command":
+            cmd = data.get("command", "")
+            reply = _run_agent_task(cmd)
+            resp = json.dumps({"reply": reply}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
-            self.wfile.write(json.dumps({"ok": True}).encode("utf-8"))
-        elif self.path == "/api/toggle_mic":
-            enable = bool(data.get("enable", not LISTENER.running))
-            api_instance.toggle_mic_voice(enable)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(json.dumps({"active": LISTENER.running}).encode("utf-8"))
-        elif self.path == "/api/toggle_camera":
-            enable = bool(data.get("enable", not CURSOR_CTRL.running))
-            api_instance.toggle_camera(enable)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.end_headers()
-            self.wfile.write(json.dumps({"active": CURSOR_CTRL.running}).encode("utf-8"))
+            self.wfile.write(resp)
         elif self.path == "/api/action":
             sw, sh = pyautogui.size()
             result = execute_action(data, sw, sh)
@@ -442,7 +382,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             dx = int(data.get("dx", 0))
             dy = int(data.get("dy", 0))
             try:
-                ctypes.windll.user32.mouse_event(0x0001, dx, dy, 0, 0)
+                pyautogui.moveRel(dx, dy)
             except Exception:
                 pass
             self.send_response(200)

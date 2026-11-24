@@ -1,4 +1,4 @@
-﻿import re
+import re
 import time
 from control.os_actions import execute_action
 from control.screen_vision import capture_screen_bytes
@@ -42,9 +42,9 @@ def has_unfulfilled_intent(req: str, step: int, step_log: list) -> bool:
     if step == 1 and (has_conjunction or message_intent or search_intent or play_intent or type_intent):
         return True
 
-    # Rule 2: If message/send intent was asked, ensure a typing step actually happened
+    # Rule 2: If message/send intent was asked, ensure a typing or enter step actually happened
     if message_intent:
-        has_sent_msg = ("typed '" in joined_log and "searched" in joined_log) or (joined_log.count("typed '") >= 2) or ("typed '" in joined_log and "enter" in joined_log)
+        has_sent_msg = ("typed '" in joined_log) and ("with enter" in joined_log or "pressed enter" in joined_log or joined_log.count("typed '") >= 2)
         if not has_sent_msg and step < 4:
             return True
 
@@ -124,11 +124,9 @@ class DiabloAgent:
 
                 # Wait for target application / window to fully open and render on screen
                 if act_type == "open_app":
-                    time.sleep(2.5)
-                elif act_type in ("search_app", "search"):
-                    time.sleep(1.2)
+                    time.sleep(2.8)
                 else:
-                    time.sleep(0.3)
+                    time.sleep(0.25)
 
             # Prevent premature termination if user requested compound multi-step action
             if has_unfulfilled_intent(req, step, step_log):

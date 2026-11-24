@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg-center: #3b0409;
   --bg-mid: #160103;
   --bg-edge: #000000;
@@ -209,7 +209,6 @@ html, body {
   justify-content: center;
   text-align: center;
   padding: 12px;
-  cursor: pointer;
 }
 
 .cam-box.active .cam-placeholder {

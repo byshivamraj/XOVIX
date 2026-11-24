@@ -420,10 +420,13 @@
   const clock = new THREE.Clock();
 
   function getActiveMode() {
-    if (state.voiceActive || state.forceFace || state.handsClosed) return "DEVIL_FACE";
-    if (state.handsLandmarks.length > 0) {
+    // 1. Hand tracking takes top priority when hands are visible
+    if (state.handsLandmarks && state.handsLandmarks.length > 0) {
+      if (state.handsClosed) return "DEVIL_FACE";
       return state.handsLandmarks.length >= 2 ? "WATER_FLOW" : "HAND_MIMIC";
     }
+    // 2. Idle / no hands: voice speaking or manual trigger summons DEVIL_FACE
+    if (state.voiceActive || state.forceFace) return "DEVIL_FACE";
     return state.shape;
   }
 
