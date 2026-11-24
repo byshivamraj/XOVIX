@@ -235,7 +235,9 @@ class DiabloBrain:
             return {"thought": "System mute toggle", "done": True, "reply": "Mute toggled.", "action": {"action": "mute"}}
 
         provider, gemini_key, deepseek_key, groq_key = self._load_env()
+        now_str = time.strftime("%Y-%m-%d %I:%M %p")
         prompt_text = (
+            f"=== SYSTEM TELEMETRY ===\nCurrent Time: {now_str}\n\n"
             f"=== CONTEXT & MEMORY ===\n{memory_context}\n\n"
             f"=== CURRENT USER COMMAND ===\n{user_request}\n\n"
             f"=== ACTIONS TAKEN IN CURRENT TASK ===\n{step_log or 'None yet (Step 1)'}\n\n"

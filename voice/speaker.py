@@ -4,6 +4,7 @@ import queue
 import re
 import tempfile
 import threading
+import time
 from dotenv import load_dotenv
 import edge_tts
 import pygame
@@ -45,9 +46,26 @@ class DiabloSpeaker:
     def __init__(self, on_speaking_change=None):
         self.on_speaking_change = on_speaking_change
         self.queue = queue.Queue()
-        self.is_speaking = False
+        self._is_speaking = False
+        self._speaking_start_time = 0.0
         self.thread = threading.Thread(target=self._worker, daemon=True)
         self.thread.start()
+
+    @property
+    def is_speaking(self) -> bool:
+        # Watchdog: if speaking has been active for over 10 seconds, force reset to prevent permanent listener mute
+        if self._is_speaking and (time.time() - self._speaking_start_time > 10.0):
+            print("[SPEAKER WATCHDOG] Speaking timed out (>10s), auto-resetting is_speaking.")
+            self._is_speaking = False
+            self._notify_change(False)
+        return self._is_speaking
+
+    def _notify_change(self, active: bool):
+        if self.on_speaking_change:
+            try:
+                self.on_speaking_change(active)
+            except Exception:
+                pass
 
     def speak(self, text: str):
         clean = (text or "").strip()
@@ -64,27 +82,30 @@ class DiabloSpeaker:
         pitch = os.getenv("DIABLO_VOICE_PITCH", "-8Hz").strip() or "-8Hz"
 
         if is_hindi_text(text):
-            # Use authentic Indian Hindi male voice
             return hindi_voice, "+0%", "-4Hz"
         return english_voice, rate, pitch
 
     async def _synthesize(self, text: str, voice: str, rate: str, pitch: str, out_path: str):
         comm = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch)
-        await comm.save(out_path)
+        await asyncio.wait_for(comm.save(out_path), timeout=5.0)
 
     def _play_mp3(self, mp3_path: str):
-        pygame.mixer.init()
-        pygame.mixer.music.load(mp3_path)
-        pygame.mixer.music.play()
-        while pygame.mixer.music.get_busy():
-            pygame.time.Clock().tick(25)
-        pygame.mixer.music.unload()
+        try:
+            pygame.mixer.init()
+            pygame.mixer.music.load(mp3_path)
+            pygame.mixer.music.play()
+            start_t = time.time()
+            while pygame.mixer.music.get_busy() and (time.time() - start_t < 15.0):
+                pygame.time.Clock().tick(25)
+            pygame.mixer.music.unload()
+        except Exception as e:
+            print(f"[PLAYBACK ERROR] {e}")
 
     def _fallback_speak_pyttsx3(self, text: str):
         try:
             import pyttsx3
             engine = pyttsx3.init()
-            engine.setProperty("rate", 170)
+            engine.setProperty("rate", 175)
             engine.say(text)
             engine.runAndWait()
         except Exception as e:
@@ -96,11 +117,11 @@ class DiabloSpeaker:
 
         while True:
             text = self.queue.get()
-            tmp_file = os.path.join(tempfile.gettempdir(), f"diablo_voice_{os.getpid()}_{id(text)}.mp3")
+            tmp_file = os.path.join(tempfile.gettempdir(), f"diablo_voice_{os.getpid()}_{int(time.time()*1000)}.mp3")
             try:
-                self.is_speaking = True
-                if self.on_speaking_change:
-                    self.on_speaking_change(True)
+                self._is_speaking = True
+                self._speaking_start_time = time.time()
+                self._notify_change(True)
 
                 voice, rate, pitch = self._resolve_voice(text)
                 try:
@@ -117,7 +138,6 @@ class DiabloSpeaker:
                         os.remove(tmp_file)
                     except Exception:
                         pass
-                self.is_speaking = False
-                if self.on_speaking_change:
-                    self.on_speaking_change(False)
+                self._is_speaking = False
+                self._notify_change(False)
                 self.queue.task_done()

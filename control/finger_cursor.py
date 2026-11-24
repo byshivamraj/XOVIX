@@ -25,11 +25,22 @@ MOUSEEVENTF_WHEEL = 0x0800
 
 
 class FingerCursorController:
+    @staticmethod
+    def _make_standby_frame(msg: str = "INITIALIZING CAMERA...") -> bytes:
+        import numpy as np
+        img = np.zeros((240, 320, 3), dtype=np.uint8)
+        img[:] = (12, 10, 20)
+        cv2.rectangle(img, (6, 6), (314, 234), (53, 26, 255), 2)
+        cv2.putText(img, "DIABLO AI", (14, 38), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+        cv2.putText(img, msg, (14, 125), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
+        ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
+        return buf.tobytes() if ok else b""
+
     def __init__(self):
         self.running = False
-        self.cursor_enabled = False
+        self.cursor_enabled = True
         self.thread = None
-        self.latest_jpeg = None
+        self.latest_jpeg = self._make_standby_frame()
         self.smooth_x = float(SCREEN_W // 2)
         self.smooth_y = float(SCREEN_H // 2)
         self.last_x = SCREEN_W // 2
@@ -41,11 +52,12 @@ class FingerCursorController:
         self.right_frames = 0
         self.prev_scroll_y = None
 
-    def start(self, enable_cursor: bool = False) -> bool:
+    def start(self, enable_cursor: bool = True) -> bool:
         self.cursor_enabled = enable_cursor
         if self.running:
             return True
         self.running = True
+        self.latest_jpeg = self._make_standby_frame("STARTING WEBCAM...")
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
         return True
@@ -62,7 +74,7 @@ class FingerCursorController:
     def stop(self):
         self.running = False
         self.cursor_enabled = False
-        self.latest_jpeg = None
+        self.latest_jpeg = self._make_standby_frame("CAMERA OFFLINE")
         if self.left_down:
             user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
             self.left_down = False

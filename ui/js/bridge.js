@@ -231,6 +231,12 @@
       micEnabled = false;
       if (window.pywebview && window.pywebview.api) {
         window.pywebview.api.toggle_mic_voice(false);
+      } else {
+        fetch("http://127.0.0.1:8765/api/toggle_mic", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enable: false })
+        }).catch(() => {});
       }
       window.DiabloGraphics.setAudio(false, 0);
       btnMic.textContent = "MIC: OFF";
@@ -244,6 +250,12 @@
     btnMic.classList.add("active");
     if (window.pywebview && window.pywebview.api) {
       window.pywebview.api.toggle_mic_voice(true);
+    } else {
+      fetch("http://127.0.0.1:8765/api/toggle_mic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enable: true })
+      }).catch(() => {});
     }
     subtitle.textContent = "Listening... speak naturally to Diablo.";
   }
@@ -254,15 +266,9 @@
       camWrapper.classList.add("cursor-active");
       camStatusText.textContent = "ONLINE";
       camStatusText.className = "status-online";
+      camBadge.textContent = "AIR CURSOR ON";
       if (cursorFeed) {
         cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
-        cursorFeed.onerror = () => {
-          setTimeout(() => {
-            if ((cameraEnabled || cursorEnabled) && cursorFeed) {
-              cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
-            }
-          }, 600);
-        };
       }
     } else {
       camWrapper.classList.remove("cursor-active");
@@ -275,45 +281,24 @@
   }
 
   async function toggleCamera() {
-    if (!cameraEnabled) {
+    const nextState = !cameraEnabled;
+    cameraEnabled = nextState;
+    cursorEnabled = nextState;
+
+    if (nextState) {
       if (window.pywebview && window.pywebview.api) {
         await window.pywebview.api.toggle_camera(true);
+      } else {
+        fetch("http://127.0.0.1:8765/api/toggle_camera", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enable: true })
+        }).catch(() => {});
       }
-      cameraEnabled = true;
       btnHand.textContent = "CAM: ON";
       btnHand.classList.add("active");
-      camBadge.textContent = cursorEnabled ? "AIR CURSOR ON" : "CAM PREVIEW";
-      updateCameraFeed(true);
-      subtitle.textContent = "Camera ON: Live hand preview active.";
-    } else {
-      if (cursorEnabled) {
-        await toggleCursor();
-      }
-      if (window.pywebview && window.pywebview.api) {
-        await window.pywebview.api.toggle_camera(false);
-      }
-      cameraEnabled = false;
-      btnHand.textContent = "CAM: OFF";
-      btnHand.classList.remove("active");
-      updateCameraFeed(false);
-      subtitle.textContent = "Camera OFF.";
-    }
-  }
-
-  async function toggleCursor() {
-    if (!cursorEnabled) {
-      if (!cameraEnabled) {
-        cameraEnabled = true;
-        btnHand.textContent = "CAM: ON";
-        btnHand.classList.add("active");
-      }
-      if (window.pywebview && window.pywebview.api) {
-        await window.pywebview.api.toggle_cursor(true);
-      }
-      cursorEnabled = true;
       btnCursor.textContent = "CURSOR: ON";
       btnCursor.classList.add("active");
-      camBadge.textContent = "AIR CURSOR ON";
       if (teleMode) teleMode.textContent = "AIR CURSOR";
       updateCameraFeed(true);
       gestureGuide.innerHTML = `
@@ -326,13 +311,19 @@
       subtitle.textContent = "Air Cursor ON: Point your finger to move cursor.";
     } else {
       if (window.pywebview && window.pywebview.api) {
-        await window.pywebview.api.toggle_cursor(false);
+        await window.pywebview.api.toggle_camera(false);
+      } else {
+        fetch("http://127.0.0.1:8765/api/toggle_camera", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enable: false })
+        }).catch(() => {});
       }
-      cursorEnabled = false;
+      btnHand.textContent = "CAM: OFF";
+      btnHand.classList.remove("active");
       btnCursor.textContent = "CURSOR: OFF";
       btnCursor.classList.remove("active");
-      camBadge.textContent = cameraEnabled ? "CAM PREVIEW" : "CAMERA OFF";
-      if (teleMode) teleMode.textContent = "STANDBY";
+      updateCameraFeed(false);
       gestureGuide.innerHTML = `
         <p><b>POINTING FINGER:</b> Move Cursor</p>
         <p><b>THUMB + INDEX PINCH:</b> Left Click</p>
@@ -342,9 +333,13 @@
     }
   }
 
+  async function toggleCursor() {
+    await toggleCamera();
+  }
+
   btnMic.addEventListener("click", toggleMic);
   btnHand.addEventListener("click", toggleCamera);
-  btnCursor.addEventListener("click", toggleCursor);
+  btnCursor.addEventListener("click", toggleCamera);
   if (camPlaceholder) camPlaceholder.addEventListener("click", toggleCamera);
 
   cmdForm.addEventListener("submit", async (e) => {
@@ -354,16 +349,49 @@
     cmdInput.value = "";
     subtitle.textContent = `YOU: ${text}`;
 
-    if (window.pywebview && window.pywebview.api) {
-      await window.pywebview.api.handle_command(text);
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.handle_command) {
+      try {
+        await window.pywebview.api.handle_command(text);
+        return;
+      } catch (err) {
+        console.warn("pywebview handle_command failed, using fallback:", err);
+      }
+    }
+    // Reliable HTTP fallback
+    try {
+      await fetch("http://127.0.0.1:8765/api/command", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command: text })
+      });
+    } catch (netErr) {
+      console.warn("HTTP command delivery error:", netErr);
     }
   });
+
+  // State sync loop: polls local server for live status and audio state
+  setInterval(async () => {
+    try {
+      const res = await fetch("http://127.0.0.1:8765/api/state", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.subtitle && data.subtitle !== subtitle.textContent && !subtitle.textContent.startsWith("YOU:")) {
+          subtitle.textContent = data.subtitle;
+        }
+        if (data && typeof data.is_speaking === "boolean") {
+          window.DiabloGraphics.setAudio(data.is_speaking, data.is_speaking ? 0.65 : 0.0);
+        }
+      }
+    } catch (e) {
+      // Standby when server is starting
+    }
+  }, 350);
 
   window.diabloUI = {
     setSubtitle(msg) { subtitle.textContent = msg; },
     setSpeaking(active, level = 0.6) { window.DiabloGraphics.setAudio(active, level); },
     toggleCam() { toggleCamera(); },
-    toggleCursor() { toggleCursor(); },
+    toggleCursor() { toggleCamera(); },
     toggleMic() { toggleMic(); }
   };
 })();
