@@ -230,6 +230,10 @@
         lastY = e.touches[0].clientY;
         touchStartTime = Date.now();
         totalMoved = 0;
+      } else if (e.touches.length === 2) {
+        lastY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        touchStartTime = Date.now();
+        totalMoved = 0;
       }
     }, { passive: false });
 
@@ -245,11 +249,18 @@
         totalMoved += Math.hypot(dx, dy);
         pendingDx += dx;
         pendingDy += dy;
+      } else if (e.touches.length === 2) {
+        const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const dy = cy - lastY;
+        lastY = cy;
+        totalMoved += Math.abs(dy);
+        if (Math.abs(dy) > 3) {
+          sendAction("scroll", { amount: Math.round(dy * 28) });
+        }
       }
     }, { passive: false });
 
     trackpad.addEventListener("touchend", (e) => {
-      // Tap detection: short tap with minimal movement (< 8px) triggers left click in-place
       const duration = Date.now() - touchStartTime;
       if (duration < 250 && totalMoved < 8) {
         sendAction("click");

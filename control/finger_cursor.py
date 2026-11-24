@@ -27,6 +27,7 @@ MOUSEEVENTF_WHEEL = 0x0800
 class FingerCursorController:
     def __init__(self):
         self.running = False
+        self.cursor_enabled = False
         self.thread = None
         self.latest_jpeg = None
         self.smooth_x = float(SCREEN_W // 2)
@@ -40,7 +41,8 @@ class FingerCursorController:
         self.right_frames = 0
         self.prev_scroll_y = None
 
-    def start(self) -> bool:
+    def start(self, enable_cursor: bool = False) -> bool:
+        self.cursor_enabled = enable_cursor
         if self.running:
             return True
         self.running = True
@@ -48,8 +50,18 @@ class FingerCursorController:
         self.thread.start()
         return True
 
+    def set_cursor_mode(self, enable: bool):
+        self.cursor_enabled = enable
+        if enable and not self.running:
+            self.start(enable_cursor=True)
+        elif not enable and self.left_down:
+            user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            self.left_down = False
+        self.right_down = False
+
     def stop(self):
         self.running = False
+        self.cursor_enabled = False
         self.latest_jpeg = None
         if self.left_down:
             user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
@@ -175,14 +187,17 @@ class FingerCursorController:
                     cv2.line(frame, pt_t, pt_m, (0, 140, 255) if self.right_down else (120, 120, 120), 2)
 
                     # 1. CLOSED FIST -> LOCK CURSOR
-                    if not any(up) and not self.left_down:
+                    if not self.cursor_enabled:
+                        cv2.putText(frame, "CAM LIVE (STANDBY)", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 220, 255), 2)
+                    elif not any(up) and not self.left_down:
+                        # 1. CLOSED FIST -> LOCK CURSOR
                         self.prev_scroll_y = None
                         self.left_frames = 0
                         self.right_frames = 0
                         cv2.putText(frame, "LOCKED", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 200, 255), 2)
 
                     # 2. PEACE SIGN (Scroll mode)
-                    elif index_up and middle_up and not ring_up and not pinky_up and left_ratio > 0.35 and right_ratio > 0.35 and not self.left_down:
+                    elif self.cursor_enabled and index_up and middle_up and not ring_up and not pinky_up and left_ratio > 0.35 and right_ratio > 0.35 and not self.left_down:
                         if self.prev_scroll_y is not None:
                             dy = self.prev_scroll_y - anchor_y
                             if abs(dy) > 0.008:
@@ -190,7 +205,7 @@ class FingerCursorController:
                         self.prev_scroll_y = anchor_y
                         cv2.putText(frame, "SCROLL", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 0), 2)
 
-                    else:
+                    elif self.cursor_enabled:
                         self.prev_scroll_y = None
                         now = time.time()
 
@@ -248,6 +263,8 @@ class FingerCursorController:
                             cv2.putText(frame, tag, (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
                         elif self.right_down:
                             cv2.putText(frame, "RIGHT CLICK", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 140, 255), 2)
+                        else:
+                            cv2.putText(frame, "AIR CURSOR", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 120), 2)
                 else:
                     self.prev_scroll_y = None
                     self.left_frames = 0

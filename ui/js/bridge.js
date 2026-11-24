@@ -47,7 +47,7 @@
 
   let isAuthenticated = false;
   let micEnabled = false;
-  let handEnabled = false;
+  let cameraEnabled = false;
   let cursorEnabled = false;
   let audioCtx = null;
   let analyser = null;
@@ -103,7 +103,6 @@
         }
         setTimeout(() => {
           if (!micEnabled) toggleMic();
-          if (!cursorEnabled) toggleCursor();
         }, 1200);
       }
     } catch (e) {
@@ -175,7 +174,6 @@
         window.pywebview.api.greet_user(user);
         setTimeout(() => {
           if (!micEnabled) toggleMic();
-          if (!cursorEnabled) toggleCursor();
         }, 1000);
       }
     } finally {
@@ -227,15 +225,13 @@
     btnCamToggleSize.textContent = isBig ? "SMALL CAM" : "BIG CAM";
   });
 
-  // --- 4. MICROPHONE (VOICE COMMANDS + DEVIL FACE) ---
+  // --- 4. MICROPHONE (NATIVE SYSTEM VOICE LISTENER) ---
   async function toggleMic() {
     if (micEnabled) {
       micEnabled = false;
       if (window.pywebview && window.pywebview.api) {
         window.pywebview.api.toggle_mic_voice(false);
       }
-      if (micStream) micStream.getTracks().forEach((t) => t.stop());
-      if (audioCtx) audioCtx.close();
       window.DiabloGraphics.setAudio(false, 0);
       btnMic.textContent = "MIC: OFF";
       btnMic.classList.remove("active");
@@ -243,55 +239,73 @@
       return;
     }
 
-    try {
-      micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const source = audioCtx.createMediaStreamSource(micStream);
-      analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
+    micEnabled = true;
+    btnMic.textContent = "MIC: ON";
+    btnMic.classList.add("active");
+    if (window.pywebview && window.pywebview.api) {
+      window.pywebview.api.toggle_mic_voice(true);
+    }
+    subtitle.textContent = "Listening... speak naturally to Diablo.";
+  }
 
-      micEnabled = true;
-      btnMic.textContent = "MIC: ON";
-      btnMic.classList.add("active");
-      if (window.pywebview && window.pywebview.api) {
-        window.pywebview.api.toggle_mic_voice(true);
+  // --- 5. CAMERA & AIR CURSOR CONTROLS ---
+  function updateCameraFeed(active) {
+    if (active) {
+      camWrapper.classList.add("cursor-active");
+      camStatusText.textContent = "ONLINE";
+      camStatusText.className = "status-online";
+      if (cursorFeed) {
+        cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
+        cursorFeed.onerror = () => {
+          setTimeout(() => {
+            if ((cameraEnabled || cursorEnabled) && cursorFeed) {
+              cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
+            }
+          }, 600);
+        };
       }
-      subtitle.textContent = "Listening... speak naturally to Diablo.";
-
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      const monitorAudio = () => {
-        if (!micEnabled) return;
-        analyser.getByteFrequencyData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) sum += data[i];
-        const avg = sum / data.length;
-        const normalized = Math.min(1, avg / 55);
-
-        noiseFloor = noiseFloor * 0.96 + avg * 0.04;
-        const now = performance.now();
-        if (avg > Math.max(16, noiseFloor + 8)) {
-          lastSoundTime = now;
-          window.DiabloGraphics.setAudio(true, normalized);
-        } else if (now - lastSoundTime < 1200) {
-          window.DiabloGraphics.setAudio(true, normalized * 0.4);
-        } else {
-          window.DiabloGraphics.setAudio(false, 0);
-        }
-        requestAnimationFrame(monitorAudio);
-      };
-      monitorAudio();
-    } catch (err) {
-      subtitle.textContent = "Microphone access denied.";
+    } else {
+      camWrapper.classList.remove("cursor-active");
+      if (cursorFeed) cursorFeed.src = "";
+      camStatusText.textContent = "OFFLINE";
+      camStatusText.className = "status-offline";
+      camBadge.textContent = "CAMERA OFF";
+      if (teleMode) teleMode.textContent = "STANDBY";
     }
   }
 
-  // --- 5. BACKGROUND AIR CURSOR & CAMERA ---
+  async function toggleCamera() {
+    if (!cameraEnabled) {
+      if (window.pywebview && window.pywebview.api) {
+        await window.pywebview.api.toggle_camera(true);
+      }
+      cameraEnabled = true;
+      btnHand.textContent = "CAM: ON";
+      btnHand.classList.add("active");
+      camBadge.textContent = cursorEnabled ? "AIR CURSOR ON" : "CAM PREVIEW";
+      updateCameraFeed(true);
+      subtitle.textContent = "Camera ON: Live hand preview active.";
+    } else {
+      if (cursorEnabled) {
+        await toggleCursor();
+      }
+      if (window.pywebview && window.pywebview.api) {
+        await window.pywebview.api.toggle_camera(false);
+      }
+      cameraEnabled = false;
+      btnHand.textContent = "CAM: OFF";
+      btnHand.classList.remove("active");
+      updateCameraFeed(false);
+      subtitle.textContent = "Camera OFF.";
+    }
+  }
+
   async function toggleCursor() {
     if (!cursorEnabled) {
-      if (handEnabled) {
-        stopSwordCam();
-        await new Promise((r) => setTimeout(r, 200));
+      if (!cameraEnabled) {
+        cameraEnabled = true;
+        btnHand.textContent = "CAM: ON";
+        btnHand.classList.add("active");
       }
       if (window.pywebview && window.pywebview.api) {
         await window.pywebview.api.toggle_cursor(true);
@@ -299,23 +313,9 @@
       cursorEnabled = true;
       btnCursor.textContent = "CURSOR: ON";
       btnCursor.classList.add("active");
-      btnHand.textContent = "CAM: ON";
-      btnHand.classList.add("active");
-      camWrapper.classList.add("cursor-active");
-      if (cursorFeed) {
-        cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
-        cursorFeed.onerror = () => {
-          setTimeout(() => {
-            if (cursorEnabled && cursorFeed) {
-              cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
-            }
-          }, 600);
-        };
-      }
-      camStatusText.textContent = "ONLINE";
-      camStatusText.className = "status-online";
       camBadge.textContent = "AIR CURSOR ON";
       if (teleMode) teleMode.textContent = "AIR CURSOR";
+      updateCameraFeed(true);
       gestureGuide.innerHTML = `
         <p><b>POINTING FINGER:</b> Move Cursor to Any Corner</p>
         <p><b>THUMB + INDEX PINCH:</b> Left Click / Hold & Drag</p>
@@ -323,7 +323,7 @@
         <p><b>2 FINGERS UP:</b> Scroll Up / Down</p>
         <p><b>CLOSED FIST:</b> Freeze / Lock Cursor</p>
       `;
-      subtitle.textContent = "Air Cursor & Camera ON: Hand tracking active.";
+      subtitle.textContent = "Air Cursor ON: Point your finger to move cursor.";
     } else {
       if (window.pywebview && window.pywebview.api) {
         await window.pywebview.api.toggle_cursor(false);
@@ -331,124 +331,21 @@
       cursorEnabled = false;
       btnCursor.textContent = "CURSOR: OFF";
       btnCursor.classList.remove("active");
-      btnHand.textContent = "CAM: OFF";
-      btnHand.classList.remove("active");
-      camWrapper.classList.remove("cursor-active");
-      if (cursorFeed) cursorFeed.src = "";
-      camStatusText.textContent = "OFFLINE";
-      camStatusText.className = "status-offline";
-      camBadge.textContent = "CAMERA OFF";
+      camBadge.textContent = cameraEnabled ? "CAM PREVIEW" : "CAMERA OFF";
       if (teleMode) teleMode.textContent = "STANDBY";
-      camOffTitle.textContent = "CAMERA IS OFF";
-      camOffSub.textContent = "Click [ CAM: OFF ] or [ CURSOR: OFF ] to start.";
       gestureGuide.innerHTML = `
-        <p><b>1 HAND:</b> Move cursor & click anywhere</p>
-        <p><b>2 FINGERS:</b> Scroll pages effortlessly</p>
-        <p><b>CLOSED FIST:</b> Freeze cursor in place</p>
+        <p><b>POINTING FINGER:</b> Move Cursor</p>
+        <p><b>THUMB + INDEX PINCH:</b> Left Click</p>
+        <p><b>THUMB + MIDDLE PINCH:</b> Right Click</p>
       `;
-      subtitle.textContent = "Air Cursor OFF.";
-    }
-  }
-
-  // --- 6. STOP SWORD CAM ---
-  function stopSwordCam() {
-    handEnabled = false;
-    if (mpCamera) {
-      try { mpCamera.stop(); } catch (e) {}
-      mpCamera = null;
-    }
-    if (videoEl.srcObject) {
-      videoEl.srcObject.getTracks().forEach((t) => t.stop());
-      videoEl.srcObject = null;
-    }
-    camWrapper.classList.remove("active");
-    window.DiabloGraphics.setHands([], false, "STANDBY");
-    btnHand.textContent = "CAM: OFF";
-    btnHand.classList.remove("active");
-  }
-
-  // --- 7. SWORD HAND CAM ---
-  function isHandClosed(lm) {
-    const palm = lm[9];
-    const tips = [8, 12, 16, 20];
-    let closedCount = 0;
-    for (const idx of tips) {
-      if (Math.hypot(lm[idx].x - palm.x, lm[idx].y - palm.y) < 0.13) closedCount++;
-    }
-    return closedCount >= 3;
-  }
-
-  async function toggleHandCam() {
-    if (handEnabled) {
-      stopSwordCam();
-      camStatusText.textContent = "OFFLINE";
-      camStatusText.className = "status-offline";
-      camBadge.textContent = "CAMERA OFF";
-      camOffTitle.textContent = "CAMERA IS OFF";
-      camOffSub.textContent = "Click [ CAM: OFF ] or [ CURSOR: OFF ] to start.";
-      subtitle.textContent = "Sword Hand Cam OFF.";
-      return;
-    }
-
-    if (cursorEnabled) {
-      await toggleCursor();
-      await new Promise((r) => setTimeout(r, 300));
-    }
-
-    const hands = new Hands({
-      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-    });
-    hands.setOptions({
-      maxNumHands: 2,
-      modelComplexity: 1,
-      minDetectionConfidence: 0.5,
-      minTrackingConfidence: 0.5
-    });
-
-    hands.onResults((res) => {
-      if (!handEnabled) return;
-      const list = res.multiHandLandmarks || [];
-      if (list.length === 0) {
-        window.DiabloGraphics.setHands([], false, "STANDBY");
-        return;
-      }
-      const anyClosed = list.some((lm) => isHandClosed(lm));
-      if (anyClosed) window.DiabloGraphics.setHands(list, true, "DEVIL FACE");
-      else if (list.length >= 2) window.DiabloGraphics.setHands(list, false, "WATER FLOW");
-      else window.DiabloGraphics.setHands(list, false, "HAND MIMIC");
-    });
-
-    try {
-      let lastSend = 0;
-      mpCamera = new Camera(videoEl, {
-        onFrame: async () => {
-          const now = performance.now();
-          if (handEnabled && now - lastSend > 50) {
-            lastSend = now;
-            await hands.send({ image: videoEl });
-          }
-        },
-        width: 240,
-        height: 180
-      });
-      await mpCamera.start();
-      handEnabled = true;
-      camWrapper.classList.add("active");
-      camStatusText.textContent = "ONLINE";
-      camStatusText.className = "status-online";
-      camBadge.textContent = "CAMERA ON";
-      btnHand.textContent = "CAM: ON";
-      btnHand.classList.add("active");
-      subtitle.textContent = "Sword Hand Cam ON. 1 Hand = Shape | 2 Hands = Water Flow | Fist = Devil Face.";
-    } catch (err) {
-      subtitle.textContent = "Webcam access denied.";
+      subtitle.textContent = "Air Cursor OFF: Physical mouse restored.";
     }
   }
 
   btnMic.addEventListener("click", toggleMic);
-  btnHand.addEventListener("click", toggleCursor);
+  btnHand.addEventListener("click", toggleCamera);
   btnCursor.addEventListener("click", toggleCursor);
-  if (camPlaceholder) camPlaceholder.addEventListener("click", toggleCursor);
+  if (camPlaceholder) camPlaceholder.addEventListener("click", toggleCamera);
 
   cmdForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -465,7 +362,7 @@
   window.diabloUI = {
     setSubtitle(msg) { subtitle.textContent = msg; },
     setSpeaking(active, level = 0.6) { window.DiabloGraphics.setAudio(active, level); },
-    toggleCam() { toggleCursor(); },
+    toggleCam() { toggleCamera(); },
     toggleCursor() { toggleCursor(); },
     toggleMic() { toggleMic(); }
   };

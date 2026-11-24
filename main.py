@@ -273,7 +273,15 @@ class DiabloAPI:
 
     def toggle_cursor(self, enable: bool) -> dict:
         if enable:
-            CURSOR_CTRL.start()
+            CURSOR_CTRL.set_cursor_mode(True)
+            return {"active": True}
+        else:
+            CURSOR_CTRL.set_cursor_mode(False)
+            return {"active": False}
+
+    def toggle_camera(self, enable: bool) -> dict:
+        if enable:
+            CURSOR_CTRL.start(enable_cursor=False)
             return {"active": True}
         else:
             CURSOR_CTRL.stop()
@@ -379,7 +387,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             dx = int(data.get("dx", 0))
             dy = int(data.get("dy", 0))
             try:
-                pyautogui.moveRel(dx, dy)
+                ctypes.windll.user32.mouse_event(0x0001, dx, dy, 0, 0)
             except Exception:
                 pass
             self.send_response(200)

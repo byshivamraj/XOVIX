@@ -1,4 +1,5 @@
-﻿import glob
+﻿import ctypes
+import glob
 import os
 import shutil
 import subprocess
@@ -6,6 +7,8 @@ import time
 import webbrowser
 import pyautogui
 import pyperclip
+
+user32 = ctypes.windll.user32
 
 pyautogui.FAILSAFE = False
 pyautogui.PAUSE = 0.02
@@ -133,20 +136,33 @@ def execute_action(action: dict, screen_w: int, screen_h: int) -> str:
         if act == "right_click":
             button = "right"
 
-        # If x and y are NOT provided, click at current cursor position (never jump to center!)
-        if "x" not in action or "y" not in action or action.get("x") is None:
-            pyautogui.click(clicks=clicks, button=button)
-            cur_x, cur_y = pyautogui.position()
-            return f"Clicked {button} at current position ({cur_x}, {cur_y})."
+        # Coordinates
+        if "x" in action and "y" in action and action.get("x") is not None:
+            raw_x = action.get("x")
+            raw_y = action.get("y")
+            x = int((float(raw_x) / 1000.0) * screen_w)
+            y = int((float(raw_y) / 1000.0) * screen_h)
+            x = max(0, min(screen_w - 1, x))
+            y = max(0, min(screen_h - 1, y))
+            user32.SetCursorPos(x, y)
+            target_str = f"at ({x}, {y})"
+        else:
+            target_str = "in-place"
 
-        raw_x = action.get("x")
-        raw_y = action.get("y")
-        x = int((float(raw_x) / 1000.0) * screen_w)
-        y = int((float(raw_y) / 1000.0) * screen_h)
-        x = max(0, min(screen_w - 1, x))
-        y = max(0, min(screen_h - 1, y))
-        pyautogui.click(x=x, y=y, clicks=clicks, button=button)
-        return f"Clicked {button} at ({x}, {y})."
+        if button == "right":
+            user32.mouse_event(0x0008, 0, 0, 0, 0)
+            user32.mouse_event(0x0010, 0, 0, 0, 0)
+        elif clicks == 2:
+            user32.mouse_event(0x0002, 0, 0, 0, 0)
+            user32.mouse_event(0x0004, 0, 0, 0, 0)
+            time.sleep(0.04)
+            user32.mouse_event(0x0002, 0, 0, 0, 0)
+            user32.mouse_event(0x0004, 0, 0, 0, 0)
+        else:
+            user32.mouse_event(0x0002, 0, 0, 0, 0)
+            user32.mouse_event(0x0004, 0, 0, 0, 0)
+
+        return f"Clicked {button} {target_str}."
 
     # 2. SYSTEM VOLUME CONTROLS (Direct hardware keys, never opens Settings app)
     if act in ("volume_up", "sound_up"):

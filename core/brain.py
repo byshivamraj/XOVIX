@@ -6,9 +6,11 @@ from dotenv import load_dotenv
 from core.paths import get_env_path
 from core.prompts import SYSTEM_PROMPT
 
-# Active Gemini vision model with valid free-tier quota
+# Active Gemini models with valid quota and fallback
 DEFAULT_GEMINI_MODELS = [
-    "gemini-3.5-flash-lite"
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-2.5-flash"
 ]
 
 # Ultra-fast Groq LPU models (sub-200ms latency)
@@ -35,17 +37,13 @@ def is_unrestricted_request(user_request: str) -> bool:
 
 
 def needs_screen_vision(user_request: str, step_log: str) -> bool:
-    if step_log and step_log.strip():
-        return True
     req = (user_request or "").lower()
-    screen_keywords = (
-        "screen", "look", "see", "read", "tab", "window", "close", "click",
-        "open", "search", "whatsapp", "youtube", "spotify", "type", "find",
-        "minimize", "scroll", "press", "dekho", "dekh", "band karo", "chalao",
-        "kholo", "likho", "daba", "bhejo", "send", "message", "play", "shutdown",
-        "and", "aur", "then", "fir", "phir"
+    explicit_vision_keywords = (
+        "screen", "screenshot", "dekho", "dekh", "kya likha", "read screen",
+        "read what", "look at", "what is on", "click on the", "click button",
+        "select on screen", "find button", "icon"
     )
-    return any(w in req for w in screen_keywords)
+    return any(w in req for w in explicit_vision_keywords)
 
 
 def sanitize_bilingual_repetition(text: str) -> str:
@@ -254,28 +252,33 @@ class DiabloBrain:
             if res_groq:
                 return res_groq
 
-        # 2. Ultra-Fast Text Execution: For conversational / chat / knowledge queries with no screen interaction
+        # 2. Ultra-Fast Text Execution & OS Command Planning:
+        # For all conversational queries and OS actions without explicit visual OCR, Groq executes in sub-200ms
         if not attach_image and groq_key:
             res_groq = self._call_groq(prompt_text, groq_key)
             if res_groq:
                 return res_groq
 
         # 3. Vision & Operating System Automation (Gemini with screen vision)
-        if gemini_key:
-            res = self._call_gemini(prompt_text, screenshot_bytes, gemini_key, attach_image)
+        if gemini_key and attach_image:
+            res = self._call_gemini(prompt_text, screenshot_bytes, gemini_key, True)
             if res:
                 return res
 
         # 4. Instant Failover: Groq LPU engine (sub-200ms)
         if groq_key:
-            print("[BRAIN] Rapid failover to Groq LPU engine...")
             res_groq = self._call_groq(prompt_text, groq_key)
             if res_groq:
                 return res_groq
 
-        # 5. Failover: DeepSeek engine
+        # 5. Failover: Gemini text mode
+        if gemini_key:
+            res = self._call_gemini(prompt_text, b"", gemini_key, False)
+            if res:
+                return res
+
+        # 6. Failover: DeepSeek engine
         if deepseek_key:
-            print("[BRAIN] Falling back to DeepSeek engine...")
             res_ds = self._call_deepseek(prompt_text, deepseek_key)
             if res_ds:
                 return res_ds
