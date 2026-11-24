@@ -92,53 +92,54 @@ class FingerCursorController:
         pips = [6, 10, 14, 18]
         return [lm[t].y < lm[p].y for t, p in zip(tips, pips)]
 
+    def _open_camera(self):
+        """Attempts to open an active webcam device with retries."""
+        for idx in (0, 1, 2):
+            for backend in (cv2.CAP_DSHOW, None):
+                try:
+                    c = cv2.VideoCapture(idx, backend) if backend is not None else cv2.VideoCapture(idx)
+                    if c.isOpened():
+                        # Wait for sensor to warm up
+                        for _ in range(8):
+                            ret, test_frame = c.read()
+                            if ret and test_frame is not None and test_frame.size > 0:
+                                try:
+                                    c.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                                except Exception:
+                                    pass
+                                c.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                                c.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                                c.set(cv2.CAP_PROP_FPS, 30)
+                                print(f"[WEBCAM] Successfully opened camera index {idx} (backend: {backend})")
+                                return c
+                            time.sleep(0.08)
+                        c.release()
+                except Exception as ex:
+                    print(f"[WEBCAM PROBE NOTE] index {idx}: {ex}")
+        return None
+
     def _loop(self):
-        # Multi-camera probe: try camera 0, then 1, with DSHOW first and default fallback
-        cap = None
-        for idx in (0, 1):
-            try:
-                c = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
-                if c.isOpened():
-                    ret, test_frame = c.read()
-                    if ret and test_frame is not None:
-                        cap = c
-                        break
-                    c.release()
-            except Exception:
-                pass
-
-            try:
-                c_def = cv2.VideoCapture(idx)
-                if c_def.isOpened():
-                    ret, test_frame = c_def.read()
-                    if ret and test_frame is not None:
-                        cap = c_def
-                        break
-                    c_def.release()
-            except Exception:
-                pass
-
-        if cap is None or not cap.isOpened():
+        cap = self._open_camera()
+        if cap is None:
             print("[AIR CURSOR] Warning: No active webcam device detected.")
+            self.latest_jpeg = self._make_standby_frame("NO WEBCAM DETECTED")
             self.running = False
             return
 
+        mp_hands = None
+        hands = None
+        mp_draw = None
         try:
-            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        except Exception:
-            pass
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-        cap.set(cv2.CAP_PROP_FPS, 30)
-
-        mp_hands = mp.solutions.hands
-        mp_draw = mp.solutions.drawing_utils
-        hands = mp_hands.Hands(
-            max_num_hands=1,
-            model_complexity=0,
-            min_detection_confidence=0.45,
-            min_tracking_confidence=0.45,
-        )
+            mp_hands = mp.solutions.hands
+            mp_draw = mp.solutions.drawing_utils
+            hands = mp_hands.Hands(
+                max_num_hands=1,
+                model_complexity=0,
+                min_detection_confidence=0.45,
+                min_tracking_confidence=0.45,
+            )
+        except Exception as e:
+            print(f"[AIR CURSOR] MediaPipe init note: {e}")
 
         box_left, box_right = 0.10, 0.90
         box_top, box_bottom = 0.10, 0.90
@@ -163,128 +164,135 @@ class FingerCursorController:
                     2,
                 )
 
-                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                res = hands.process(rgb)
+                if hands:
+                    try:
+                        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                        res = hands.process(rgb)
 
-                if res.multi_hand_landmarks:
-                    hand_lms = res.multi_hand_landmarks[0]
-                    mp_draw.draw_landmarks(frame, hand_lms, mp_hands.HAND_CONNECTIONS)
-                    lm = hand_lms.landmark
-                    up = self._fingers_up(lm)
-                    index_up, middle_up, ring_up, pinky_up = up
+                        if res.multi_hand_landmarks:
+                            hand_lms = res.multi_hand_landmarks[0]
+                            if mp_draw and mp_hands:
+                                mp_draw.draw_landmarks(frame, hand_lms, mp_hands.HAND_CONNECTIONS)
+                            lm = hand_lms.landmark
+                            up = self._fingers_up(lm)
+                            index_up, middle_up, ring_up, pinky_up = up
 
-                    thumb_tip = lm[4]
-                    index_tip = lm[8]
-                    middle_tip = lm[12]
+                            thumb_tip = lm[4]
+                            index_tip = lm[8]
+                            middle_tip = lm[12]
 
-                    # Fingertip pointing tracking when index is up, palm blend when open
-                    if index_up:
-                        anchor_x = lm[8].x * 0.75 + lm[5].x * 0.25
-                        anchor_y = lm[8].y * 0.75 + lm[5].y * 0.25
-                    else:
-                        anchor_x = (lm[0].x + lm[5].x + lm[9].x + lm[17].x) * 0.25
-                        anchor_y = (lm[0].y + lm[5].y + lm[9].y + lm[17].y) * 0.25
-
-                    cv2.circle(frame, (int(anchor_x * w), int(anchor_y * h)), 8, (0, 255, 0), -1)
-                    cv2.circle(frame, (int(anchor_x * w), int(anchor_y * h)), 12, (0, 255, 120), 2)
-
-                    palm_size = max(0.06, self._dist2d(lm[0], lm[9]))
-                    left_ratio = self._dist2d(thumb_tip, index_tip) / palm_size
-                    right_ratio = self._dist2d(thumb_tip, middle_tip) / palm_size
-
-                    pt_t = (int(thumb_tip.x * w), int(thumb_tip.y * h))
-                    pt_i = (int(index_tip.x * w), int(index_tip.y * h))
-                    pt_m = (int(middle_tip.x * w), int(middle_tip.y * h))
-                    cv2.line(frame, pt_t, pt_i, (0, 255, 0) if self.left_down else (160, 160, 160), 2)
-                    cv2.line(frame, pt_t, pt_m, (0, 140, 255) if self.right_down else (120, 120, 120), 2)
-
-                    # 1. CLOSED FIST -> LOCK CURSOR
-                    if not self.cursor_enabled:
-                        cv2.putText(frame, "CAM LIVE (STANDBY)", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 220, 255), 2)
-                    elif not any(up) and not self.left_down:
-                        # 1. CLOSED FIST -> LOCK CURSOR
-                        self.prev_scroll_y = None
-                        self.left_frames = 0
-                        self.right_frames = 0
-                        cv2.putText(frame, "LOCKED", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 200, 255), 2)
-
-                    # 2. PEACE SIGN (Scroll mode)
-                    elif self.cursor_enabled and index_up and middle_up and not ring_up and not pinky_up and left_ratio > 0.35 and right_ratio > 0.35 and not self.left_down:
-                        if self.prev_scroll_y is not None:
-                            dy = self.prev_scroll_y - anchor_y
-                            if abs(dy) > 0.008:
-                                user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, int(dy * 2400), 0)
-                        self.prev_scroll_y = anchor_y
-                        cv2.putText(frame, "SCROLL", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 0), 2)
-
-                    elif self.cursor_enabled:
-                        self.prev_scroll_y = None
-                        now = time.time()
-
-                        # LEFT CLICK / DRAG (Thumb + Index pinch)
-                        if not self.left_down:
-                            if left_ratio < LEFT_IN and left_ratio <= right_ratio:
-                                self.left_frames += 1
-                                if self.left_frames >= 2:
-                                    self.left_down = True
-                                    self.left_touch_time = now
-                                    self.left_frames = 0
-                                    user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+                            # Fingertip pointing tracking
+                            if index_up:
+                                anchor_x = lm[8].x * 0.75 + lm[5].x * 0.25
+                                anchor_y = lm[8].y * 0.75 + lm[5].y * 0.25
                             else:
+                                anchor_x = (lm[0].x + lm[5].x + lm[9].x + lm[17].x) * 0.25
+                                anchor_y = (lm[0].y + lm[5].y + lm[9].y + lm[17].y) * 0.25
+
+                            cv2.circle(frame, (int(anchor_x * w), int(anchor_y * h)), 8, (0, 255, 0), -1)
+                            cv2.circle(frame, (int(anchor_x * w), int(anchor_y * h)), 12, (0, 255, 120), 2)
+
+                            palm_size = max(0.06, self._dist2d(lm[0], lm[9]))
+                            left_ratio = self._dist2d(thumb_tip, index_tip) / palm_size
+                            right_ratio = self._dist2d(thumb_tip, middle_tip) / palm_size
+
+                            pt_t = (int(thumb_tip.x * w), int(thumb_tip.y * h))
+                            pt_i = (int(index_tip.x * w), int(index_tip.y * h))
+                            pt_m = (int(middle_tip.x * w), int(middle_tip.y * h))
+                            cv2.line(frame, pt_t, pt_i, (0, 255, 0) if self.left_down else (160, 160, 160), 2)
+                            cv2.line(frame, pt_t, pt_m, (0, 140, 255) if self.right_down else (120, 120, 120), 2)
+
+                            # 1. CLOSED FIST -> LOCK CURSOR
+                            if not self.cursor_enabled:
+                                cv2.putText(frame, "CAM LIVE (STANDBY)", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 220, 255), 2)
+                            elif not any(up) and not self.left_down:
+                                self.prev_scroll_y = None
                                 self.left_frames = 0
-                        else:
-                            if left_ratio > LEFT_OUT:
-                                self.left_down = False
-                                user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-
-                        # RIGHT CLICK (Thumb + Middle pinch)
-                        if not self.right_down and not self.left_down:
-                            if right_ratio < RIGHT_IN and right_ratio < left_ratio:
-                                self.right_frames += 1
-                                if self.right_frames >= 2:
-                                    self.right_down = True
-                                    self.right_frames = 0
-                                    user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
-                                    user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
-                            else:
                                 self.right_frames = 0
-                        elif self.right_down and right_ratio > RIGHT_OUT:
-                            self.right_down = False
+                                cv2.putText(frame, "LOCKED", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 200, 255), 2)
 
-                        about_to_click = (not self.left_down and (left_ratio < 0.24 or right_ratio < 0.27))
-                        click_freeze = (self.left_down and (now - self.left_touch_time < 0.20)) or self.right_down
+                            # 2. PEACE SIGN (Scroll mode)
+                            elif self.cursor_enabled and index_up and middle_up and not ring_up and not pinky_up and left_ratio > 0.35 and right_ratio > 0.35 and not self.left_down:
+                                if self.prev_scroll_y is not None:
+                                    dy = self.prev_scroll_y - anchor_y
+                                    if abs(dy) > 0.008:
+                                        user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, int(dy * 2400), 0)
+                                self.prev_scroll_y = anchor_y
+                                cv2.putText(frame, "SCROLL", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 0), 2)
 
-                        if not about_to_click and not click_freeze:
-                            nx = max(0.0, min(1.0, (anchor_x - box_left) / (box_right - box_left)))
-                            ny = max(0.0, min(1.0, (anchor_y - box_top) / (box_bottom - box_top)))
+                            elif self.cursor_enabled:
+                                self.prev_scroll_y = None
+                                now = time.time()
 
-                            target_x = nx * (SCREEN_W - 1)
-                            target_y = ny * (SCREEN_H - 1)
+                                # LEFT CLICK / DRAG (Thumb + Index pinch)
+                                if not self.left_down:
+                                    if left_ratio < LEFT_IN and left_ratio <= right_ratio:
+                                        self.left_frames += 1
+                                        if self.left_frames >= 2:
+                                            self.left_down = True
+                                            self.left_touch_time = now
+                                            self.left_frames = 0
+                                            user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+                                    else:
+                                        self.left_frames = 0
+                                else:
+                                    if left_ratio > LEFT_OUT:
+                                        self.left_down = False
+                                        user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
 
-                            dist = math.hypot(target_x - self.smooth_x, target_y - self.smooth_y)
-                            if dist > 6.0:
-                                alpha = 0.18 if dist < 35 else (0.35 if dist < 120 else 0.65)
-                                self.smooth_x += (target_x - self.smooth_x) * alpha
-                                self.smooth_y += (target_y - self.smooth_y) * alpha
-                                self.last_x = int(self.smooth_x)
-                                self.last_y = int(self.smooth_y)
-                                user32.SetCursorPos(self.last_x, self.last_y)
+                                # RIGHT CLICK (Thumb + Middle pinch)
+                                if not self.right_down and not self.left_down:
+                                    if right_ratio < RIGHT_IN and right_ratio < left_ratio:
+                                        self.right_frames += 1
+                                        if self.right_frames >= 2:
+                                            self.right_down = True
+                                            self.right_frames = 0
+                                            user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
+                                            user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
+                                    else:
+                                        self.right_frames = 0
+                                elif self.right_down and right_ratio > RIGHT_OUT:
+                                    self.right_down = False
 
-                        if self.left_down:
-                            tag = "DRAG HOLD" if (now - self.left_touch_time >= 0.20) else "LEFT CLICK"
-                            cv2.putText(frame, tag, (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
-                        elif self.right_down:
-                            cv2.putText(frame, "RIGHT CLICK", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 140, 255), 2)
+                                about_to_click = (not self.left_down and (left_ratio < 0.24 or right_ratio < 0.27))
+                                click_freeze = (self.left_down and (now - self.left_touch_time < 0.20)) or self.right_down
+
+                                if not about_to_click and not click_freeze:
+                                    nx = max(0.0, min(1.0, (anchor_x - box_left) / (box_right - box_left)))
+                                    ny = max(0.0, min(1.0, (anchor_y - box_top) / (box_bottom - box_top)))
+
+                                    target_x = nx * (SCREEN_W - 1)
+                                    target_y = ny * (SCREEN_H - 1)
+
+                                    dist = math.hypot(target_x - self.smooth_x, target_y - self.smooth_y)
+                                    if dist > 6.0:
+                                        alpha = 0.18 if dist < 35 else (0.35 if dist < 120 else 0.65)
+                                        self.smooth_x += (target_x - self.smooth_x) * alpha
+                                        self.smooth_y += (target_y - self.smooth_y) * alpha
+                                        self.last_x = int(self.smooth_x)
+                                        self.last_y = int(self.smooth_y)
+                                        user32.SetCursorPos(self.last_x, self.last_y)
+
+                                if self.left_down:
+                                    tag = "DRAG HOLD" if (now - self.left_touch_time >= 0.20) else "LEFT CLICK"
+                                    cv2.putText(frame, tag, (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
+                                elif self.right_down:
+                                    cv2.putText(frame, "RIGHT CLICK", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 140, 255), 2)
+                                else:
+                                    cv2.putText(frame, "AIR CURSOR", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 120), 2)
                         else:
-                            cv2.putText(frame, "AIR CURSOR", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 120), 2)
+                            self.prev_scroll_y = None
+                            self.left_frames = 0
+                            self.right_frames = 0
+                            if self.left_down:
+                                user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+                                self.left_down = False
+                            self.right_down = False
+                            cv2.putText(frame, "DIABLO AIR OPTICAL", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 180, 255), 2)
+                    except Exception as loop_e:
+                        print(f"[TRACKING LOOP WARN] {loop_e}")
                 else:
-                    self.prev_scroll_y = None
-                    self.left_frames = 0
-                    self.right_frames = 0
-                    if self.left_down:
-                        user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-                        self.left_down = False
-                    self.right_down = False
+                    cv2.putText(frame, "LIVE CAMERA FEED", (14, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
 
                 preview = cv2.resize(frame, (320, 240))
                 ok_jpg, buf = cv2.imencode(".jpg", preview, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
@@ -294,6 +302,11 @@ class FingerCursorController:
             if self.left_down:
                 user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
                 self.left_down = False
-            self.latest_jpeg = None
-            hands.close()
-            cap.release()
+            self.latest_jpeg = self._make_standby_frame("CAMERA OFFLINE")
+            if hands:
+                try:
+                    hands.close()
+                except Exception:
+                    pass
+            if cap and cap.isOpened():
+                cap.release()

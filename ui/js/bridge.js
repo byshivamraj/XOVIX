@@ -101,9 +101,6 @@
         if (window.pywebview && window.pywebview.api && window.pywebview.api.greet_user) {
           window.pywebview.api.greet_user(cfg.username);
         }
-        setTimeout(() => {
-          if (!micEnabled) toggleMic();
-        }, 1200);
       }
     } catch (e) {
       console.warn("Failed checking user config:", e);
@@ -172,9 +169,6 @@
       subtitle.textContent = `Welcome, ${user}. Dual engines online.`;
       if (window.pywebview && window.pywebview.api) {
         window.pywebview.api.greet_user(user);
-        setTimeout(() => {
-          if (!micEnabled) toggleMic();
-        }, 1000);
       }
     } finally {
       loginSubmitBtn.disabled = false;
