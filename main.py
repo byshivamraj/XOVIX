@@ -328,14 +328,23 @@ class RemoteHandler(BaseHTTPRequestHandler):
         elif self.path.startswith("/cursor_feed"):
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
             self.end_headers()
             try:
                 while CURSOR_CTRL.running:
                     jpg = CURSOR_CTRL.latest_jpeg
                     if jpg:
-                        self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
-                    time.sleep(0.04)
+                        chunk = (
+                            b"--frame\r\n"
+                            b"Content-Type: image/jpeg\r\n"
+                            b"Content-Length: " + str(len(jpg)).encode("ascii") + b"\r\n\r\n"
+                            + jpg + b"\r\n"
+                        )
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                    time.sleep(0.033)
             except Exception:
                 pass
         else:

@@ -69,11 +69,40 @@ class FingerCursorController:
         return [lm[t].y < lm[p].y for t, p in zip(tips, pips)]
 
     def _loop(self):
-        # Open webcam with DSHOW, fallback to standard if needed
-        cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-        if not cap.isOpened():
-            cap = cv2.VideoCapture(0)
+        # Multi-camera probe: try camera 0, then 1, with DSHOW first and default fallback
+        cap = None
+        for idx in (0, 1):
+            try:
+                c = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
+                if c.isOpened():
+                    ret, test_frame = c.read()
+                    if ret and test_frame is not None:
+                        cap = c
+                        break
+                    c.release()
+            except Exception:
+                pass
 
+            try:
+                c_def = cv2.VideoCapture(idx)
+                if c_def.isOpened():
+                    ret, test_frame = c_def.read()
+                    if ret and test_frame is not None:
+                        cap = c_def
+                        break
+                    c_def.release()
+            except Exception:
+                pass
+
+        if cap is None or not cap.isOpened():
+            print("[AIR CURSOR] Warning: No active webcam device detected.")
+            self.running = False
+            return
+
+        try:
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        except Exception:
+            pass
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
         cap.set(cv2.CAP_PROP_FPS, 30)
@@ -83,12 +112,12 @@ class FingerCursorController:
         hands = mp_hands.Hands(
             max_num_hands=1,
             model_complexity=0,
-            min_detection_confidence=0.50,
-            min_tracking_confidence=0.50,
+            min_detection_confidence=0.45,
+            min_tracking_confidence=0.45,
         )
 
-        box_left, box_right = 0.12, 0.88
-        box_top, box_bottom = 0.12, 0.88
+        box_left, box_right = 0.10, 0.90
+        box_top, box_bottom = 0.10, 0.90
 
         LEFT_IN, LEFT_OUT = 0.22, 0.30
         RIGHT_IN, RIGHT_OUT = 0.25, 0.35
@@ -96,7 +125,7 @@ class FingerCursorController:
         try:
             while self.running and cap.isOpened():
                 ok, frame = cap.read()
-                if not ok:
+                if not ok or frame is None:
                     time.sleep(0.01)
                     continue
 
@@ -124,10 +153,16 @@ class FingerCursorController:
                     index_tip = lm[8]
                     middle_tip = lm[12]
 
-                    # Cursor anchor: blends index tip (pointing) and palm center for stability
-                    anchor_x = (lm[0].x + lm[5].x + lm[8].x * 2.0) * 0.25
-                    anchor_y = (lm[0].y + lm[5].y + lm[8].y * 2.0) * 0.25
-                    cv2.circle(frame, (int(anchor_x * w), int(anchor_y * h)), 7, (0, 255, 0), -1)
+                    # Fingertip pointing tracking when index is up, palm blend when open
+                    if index_up:
+                        anchor_x = lm[8].x * 0.75 + lm[5].x * 0.25
+                        anchor_y = lm[8].y * 0.75 + lm[5].y * 0.25
+                    else:
+                        anchor_x = (lm[0].x + lm[5].x + lm[9].x + lm[17].x) * 0.25
+                        anchor_y = (lm[0].y + lm[5].y + lm[9].y + lm[17].y) * 0.25
+
+                    cv2.circle(frame, (int(anchor_x * w), int(anchor_y * h)), 8, (0, 255, 0), -1)
+                    cv2.circle(frame, (int(anchor_x * w), int(anchor_y * h)), 12, (0, 255, 120), 2)
 
                     palm_size = max(0.06, self._dist2d(lm[0], lm[9]))
                     left_ratio = self._dist2d(thumb_tip, index_tip) / palm_size

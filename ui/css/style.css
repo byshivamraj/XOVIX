@@ -209,6 +209,7 @@ html, body {
   justify-content: center;
   text-align: center;
   padding: 12px;
+  cursor: pointer;
 }
 
 .cam-box.active .cam-placeholder {

@@ -101,7 +101,10 @@
         if (window.pywebview && window.pywebview.api && window.pywebview.api.greet_user) {
           window.pywebview.api.greet_user(cfg.username);
         }
-        setTimeout(() => { if (!micEnabled) toggleMic(); }, 1500);
+        setTimeout(() => {
+          if (!micEnabled) toggleMic();
+          if (!cursorEnabled) toggleCursor();
+        }, 1200);
       }
     } catch (e) {
       console.warn("Failed checking user config:", e);
@@ -170,7 +173,10 @@
       subtitle.textContent = `Welcome, ${user}. Dual engines online.`;
       if (window.pywebview && window.pywebview.api) {
         window.pywebview.api.greet_user(user);
-        setTimeout(() => { if (!micEnabled) toggleMic(); }, 1200);
+        setTimeout(() => {
+          if (!micEnabled) toggleMic();
+          if (!cursorEnabled) toggleCursor();
+        }, 1000);
       }
     } finally {
       loginSubmitBtn.disabled = false;
@@ -280,12 +286,12 @@
     }
   }
 
-  // --- 5. BACKGROUND AIR CURSOR ---
+  // --- 5. BACKGROUND AIR CURSOR & CAMERA ---
   async function toggleCursor() {
     if (!cursorEnabled) {
       if (handEnabled) {
         stopSwordCam();
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 200));
       }
       if (window.pywebview && window.pywebview.api) {
         await window.pywebview.api.toggle_cursor(true);
@@ -293,19 +299,31 @@
       cursorEnabled = true;
       btnCursor.textContent = "CURSOR: ON";
       btnCursor.classList.add("active");
+      btnHand.textContent = "CAM: ON";
+      btnHand.classList.add("active");
       camWrapper.classList.add("cursor-active");
-      if (cursorFeed) cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
-      camStatusText.textContent = "CURSOR LIVE";
+      if (cursorFeed) {
+        cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
+        cursorFeed.onerror = () => {
+          setTimeout(() => {
+            if (cursorEnabled && cursorFeed) {
+              cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
+            }
+          }, 600);
+        };
+      }
+      camStatusText.textContent = "ONLINE";
       camStatusText.className = "status-online";
-      camBadge.textContent = "BG CURSOR ON";
+      camBadge.textContent = "AIR CURSOR ON";
+      if (teleMode) teleMode.textContent = "AIR CURSOR";
       gestureGuide.innerHTML = `
-        <p><b>PALM CENTER:</b> Move Arrow Cursor</p>
-        <p><b>THUMB + INDEX TOUCH:</b> Left Click / Hold Drag</p>
-        <p><b>THUMB + MIDDLE TOUCH:</b> Right Click</p>
+        <p><b>POINTING FINGER:</b> Move Cursor to Any Corner</p>
+        <p><b>THUMB + INDEX PINCH:</b> Left Click / Hold & Drag</p>
+        <p><b>THUMB + MIDDLE PINCH:</b> Right Click</p>
         <p><b>2 FINGERS UP:</b> Scroll Up / Down</p>
-        <p><b>CLOSED FIST:</b> Lock / Freeze Cursor</p>
+        <p><b>CLOSED FIST:</b> Freeze / Lock Cursor</p>
       `;
-      subtitle.textContent = "Air Cursor ON (Works even when minimized).";
+      subtitle.textContent = "Air Cursor & Camera ON: Hand tracking active.";
     } else {
       if (window.pywebview && window.pywebview.api) {
         await window.pywebview.api.toggle_cursor(false);
@@ -313,17 +331,20 @@
       cursorEnabled = false;
       btnCursor.textContent = "CURSOR: OFF";
       btnCursor.classList.remove("active");
+      btnHand.textContent = "CAM: OFF";
+      btnHand.classList.remove("active");
       camWrapper.classList.remove("cursor-active");
       if (cursorFeed) cursorFeed.src = "";
       camStatusText.textContent = "OFFLINE";
       camStatusText.className = "status-offline";
       camBadge.textContent = "CAMERA OFF";
+      if (teleMode) teleMode.textContent = "STANDBY";
       camOffTitle.textContent = "CAMERA IS OFF";
       camOffSub.textContent = "Click [ CAM: OFF ] or [ CURSOR: OFF ] to start.";
       gestureGuide.innerHTML = `
-        <p><b>1 HAND:</b> Swords copy your exact hand shape</p>
-        <p><b>2 HANDS:</b> Water Flow mode — swirl freely</p>
-        <p><b>CLOSED FIST:</b> Summon Diablo Devil Face</p>
+        <p><b>1 HAND:</b> Move cursor & click anywhere</p>
+        <p><b>2 FINGERS:</b> Scroll pages effortlessly</p>
+        <p><b>CLOSED FIST:</b> Freeze cursor in place</p>
       `;
       subtitle.textContent = "Air Cursor OFF.";
     }
@@ -425,8 +446,9 @@
   }
 
   btnMic.addEventListener("click", toggleMic);
-  btnHand.addEventListener("click", toggleHandCam);
+  btnHand.addEventListener("click", toggleCursor);
   btnCursor.addEventListener("click", toggleCursor);
+  if (camPlaceholder) camPlaceholder.addEventListener("click", toggleCursor);
 
   cmdForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -443,7 +465,8 @@
   window.diabloUI = {
     setSubtitle(msg) { subtitle.textContent = msg; },
     setSpeaking(active, level = 0.6) { window.DiabloGraphics.setAudio(active, level); },
-    toggleCam() { toggleHandCam(); },
+    toggleCam() { toggleCursor(); },
+    toggleCursor() { toggleCursor(); },
     toggleMic() { toggleMic(); }
   };
 })();
