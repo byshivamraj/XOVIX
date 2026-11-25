@@ -1,4 +1,4 @@
-﻿# Secrets & Local Config
+﻿# Secrets & Local Environment
 .env
 .env.local
 *.env
@@ -14,18 +14,17 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.so
+.pytest_cache/
 
-# PyInstaller & Build Outputs (Standalone PC App)
+# PyInstaller & Build Outputs (Exclude >100MB exe binaries from Git)
 build/
 dist/
 *.spec
 *.exe
+*.zip
 
-# User Data & History (Keep your private keys & chats off Git)
-memory/data/history.json
-memory/data/facts.json
-memory/data/commands_log.json
-memory/data/user_config.json
+# User Data & Private Memory (Keep private keys, logs & chats off Git)
+memory/data/*.json
 !memory/data/.gitkeep
 
 # Temporary & Media Files
@@ -34,6 +33,9 @@ logs/
 tmp/
 *.tmp
 *.mp3
+*.wav
+*.jpg
+*.png
 
 # IDE & OS Artifacts
 .vscode/

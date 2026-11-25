@@ -31,7 +31,7 @@ def parse_done_flag(decision: dict) -> bool:
 
 
 def has_unfulfilled_intent(req: str, step: int, step_log: list, act_type: str) -> bool:
-    if act_type in ("none", "") and step == 1:
+    if act_type in ("none", ""):
         return False
 
     low = req.lower()

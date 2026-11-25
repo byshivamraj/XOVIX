@@ -341,9 +341,29 @@
     }
   }
 
+  function startCamFeed() {
+    if (!cursorFeed) return;
+    cursorFeed.classList.remove("hidden");
+    cursorFeed.style.display = "block";
+    cursorFeed.onerror = () => {
+      setTimeout(() => {
+        if ((handEnabled || cursorEnabled) && cursorFeed) {
+          cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
+        }
+      }, 280);
+    };
+    if (!cursorFeed.src.includes("/cursor_feed")) {
+      cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
+    }
+  }
+
   function showFeedOff() {
     camWrapper.classList.remove("cursor-active");
-    if (cursorFeed) cursorFeed.src = "";
+    if (cursorFeed) {
+      cursorFeed.onerror = null;
+      cursorFeed.src = "";
+      cursorFeed.style.display = "none";
+    }
     camStatusText.textContent = "OFFLINE";
     camStatusText.className = "status-offline";
     camBadge.textContent = "CAMERA OFF";
@@ -351,6 +371,14 @@
     camOffSub.textContent = "Click [ CAM: OFF ] or [ CURSOR: OFF ] to start.";
     if (teleMode) teleMode.textContent = "STANDBY";
   }
+
+  const HAND_GUIDE_HTML = `
+    <p><b>1 HAND OPEN:</b> Swords copy your exact hand</p>
+    <p><b>2 HANDS OPEN:</b> Fluid Liquid Water Flow</p>
+    <p><b>2 HANDS POINT (☝☝):</b> 3D Square Box Frame</p>
+    <p><b>2 HANDS V-SIGN (✌✌):</b> Vortex | <b>PINCH (👌👌):</b> Orb</p>
+    <p><b>CLOSED FIST (✊):</b> Summon Diablo Devil Face</p>
+  `;
 
   async function toggleCursor() {
     if (!cursorEnabled) {
@@ -373,9 +401,7 @@
       camStatusText.textContent = "CURSOR LIVE";
       camStatusText.className = "status-online";
       camBadge.textContent = "AIR CURSOR ON";
-      if (cursorFeed && !cursorFeed.src.includes("/cursor_feed")) {
-        cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
-      }
+      startCamFeed();
       if (teleMode) teleMode.textContent = "AIR CURSOR";
       gestureGuide.innerHTML = `
         <p><b>RED BOX:</b> Move hand comfortably to reach full screen</p>
@@ -391,11 +417,7 @@
       btnCursor.textContent = "CURSOR: OFF";
       btnCursor.classList.remove("active");
       showFeedOff();
-      gestureGuide.innerHTML = `
-        <p><b>1 HAND:</b> Swords copy your exact hand shape</p>
-        <p><b>2 HANDS:</b> Water Flow mode — swirl freely</p>
-        <p><b>CLOSED FIST:</b> Summon Diablo Devil Face</p>
-      `;
+      gestureGuide.innerHTML = HAND_GUIDE_HTML;
       subtitle.textContent = "Air Cursor OFF.";
     }
   }
@@ -420,15 +442,9 @@
       camStatusText.textContent = "ONLINE";
       camStatusText.className = "status-online";
       camBadge.textContent = "HAND CAM ON";
-      if (cursorFeed && !cursorFeed.src.includes("/cursor_feed")) {
-        cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
-      }
-      gestureGuide.innerHTML = `
-        <p><b>1 HAND:</b> Swords copy your exact hand shape</p>
-        <p><b>2 HANDS:</b> Water Flow mode — swirl freely</p>
-        <p><b>CLOSED FIST:</b> Summon Diablo Devil Face</p>
-      `;
-      subtitle.textContent = "Hand Cam ON. 1 Hand = Shape | 2 Hands = Water Flow | Fist = Devil Face.";
+      startCamFeed();
+      gestureGuide.innerHTML = HAND_GUIDE_HTML;
+      subtitle.textContent = "Hand Cam ON. 2 Hands Open = Water | Point = Square | V = Vortex | Pinch = Sphere.";
       pollHandsLoop();
     } else {
       handEnabled = false;

@@ -388,6 +388,84 @@
         -u * 2.2 + Math.cos(t * 1.8 + s.phase) * 0.8
       );
       return false;
+    },
+
+    TWO_HAND_SQUARE(i, t) {
+      const s = swords[i];
+      const h0 = handCenters[0];
+      const h1 = handCenters[1];
+      const cx = (h0.x + h1.x) * 0.5;
+      const cy = (h0.y + h1.y) * 0.5;
+      const span = Math.max(2.6, Math.hypot(h1.x - h0.x, h1.y - h0.y) * 0.85);
+      const hw = span * 0.5;
+      const hh = Math.max(1.5, span * 0.44);
+      const hz = Math.max(1.2, span * 0.36);
+      const tilt = Math.atan2(h1.y - h0.y, h1.x - h0.x) * 0.45;
+      const cosT = Math.cos(tilt);
+      const sinT = Math.sin(tilt);
+
+      // 12 crisp 3D cube/square frame edges + diagonal struts
+      const edges = [
+        [[-1,-1,1],[1,-1,1]], [[1,-1,1],[1,1,1]], [[1,1,1],[-1,1,1]], [[-1,1,1],[-1,-1,1]],
+        [[-1,-1,-1],[1,-1,-1]], [[1,-1,-1],[1,1,-1]], [[1,1,-1],[-1,1,-1]], [[-1,1,-1],[-1,-1,-1]],
+        [[-1,-1,1],[-1,-1,-1]], [[1,-1,1],[1,-1,-1]], [[1,1,1],[1,1,-1]], [[-1,1,1],[-1,1,-1]]
+      ];
+      const e = edges[i % 12];
+      const u = s.randA;
+      const lx = (e[0][0] + (e[1][0] - e[0][0]) * u) * hw;
+      const ly = (e[0][1] + (e[1][1] - e[0][1]) * u) * hh;
+      const lz = (e[0][2] + (e[1][2] - e[0][2]) * u) * hz;
+      const dx = (e[1][0] - e[0][0]) * hw;
+      const dy = (e[1][1] - e[0][1]) * hh;
+      const dz = (e[1][2] - e[0][2]) * hz;
+
+      tempPos.set(
+        cx + lx * cosT - ly * sinT + (s.randB - 0.5) * 0.10,
+        cy + lx * sinT + ly * cosT + (s.randC - 0.5) * 0.10,
+        lz + Math.sin(t * 2.0 + s.phase) * 0.08
+      );
+      tempDir.set(dx * cosT - dy * sinT, dx * sinT + dy * cosT, dz);
+      if (tempDir.lengthSq() > 0.0001) tempDir.normalize();
+      else tempDir.set(0, 1, 0);
+      return true;
+    },
+
+    TWO_HAND_SPHERE(i, t) {
+      const s = swords[i];
+      const h0 = handCenters[0];
+      const h1 = handCenters[1];
+      const cx = (h0.x + h1.x) * 0.5;
+      const cy = (h0.y + h1.y) * 0.5;
+      const radius = Math.max(1.4, Math.min(5.2, Math.hypot(h1.x - h0.x, h1.y - h0.y) * 0.48));
+      const ratio = i / CONFIG.SWORD_COUNT;
+      const phi = Math.acos(1 - 2 * ratio);
+      const theta = Math.PI * (1 + Math.sqrt(5)) * i + t * 1.1;
+      const pulse = radius + Math.sin(t * 3.0 + s.phase) * 0.14;
+      const sx = pulse * Math.sin(phi) * Math.cos(theta);
+      const sy = pulse * Math.cos(phi);
+      const sz = pulse * Math.sin(phi) * Math.sin(theta);
+      tempPos.set(cx + sx, cy + sy, sz);
+      tempDir.set(-Math.sin(theta), 0.35, Math.cos(theta)).normalize();
+      return true;
+    },
+
+    TWO_HAND_VORTEX(i, t) {
+      const s = swords[i];
+      const h0 = handCenters[0];
+      const h1 = handCenters[1];
+      const cx = (h0.x + h1.x) * 0.5;
+      const cy = (h0.y + h1.y) * 0.5;
+      const span = Math.max(2.2, Math.hypot(h1.x - h0.x, h1.y - h0.y) * 0.72);
+      const ratio = i / CONFIG.SWORD_COUNT;
+      const angle = ratio * Math.PI * 14 + t * 2.8 + (i % 4) * (Math.PI * 0.5);
+      const r = 0.6 + ratio * span * 0.65;
+      tempPos.set(
+        cx + Math.cos(angle) * r,
+        cy + (ratio - 0.5) * span * 1.05 + Math.sin(t * 2.5 + s.phase) * 0.2,
+        Math.sin(angle) * r * 0.85
+      );
+      tempDir.set(-Math.sin(angle), 0.45, Math.cos(angle)).normalize();
+      return true;
     }
   };
 
@@ -430,7 +508,11 @@
     // 1. Hand tracking takes top priority when hands are visible
     if (state.handsLandmarks && state.handsLandmarks.length > 0) {
       if (state.handsClosed) return "DEVIL_FACE";
-      return state.handsLandmarks.length >= 2 ? "WATER_FLOW" : "HAND_MIMIC";
+      if (state.gestureName === "TWO HAND SQUARE") return "TWO_HAND_SQUARE";
+      if (state.gestureName === "TWO HAND SPHERE") return "TWO_HAND_SPHERE";
+      if (state.gestureName === "TWO HAND VORTEX") return "TWO_HAND_VORTEX";
+      if (state.handsLandmarks.length >= 2 || state.gestureName === "WATER FLOW") return "WATER_FLOW";
+      return "HAND_MIMIC";
     }
     // 2. Idle / no hands: voice speaking or manual trigger summons DEVIL_FACE
     if (state.voiceActive || state.forceFace) return "DEVIL_FACE";
@@ -465,11 +547,12 @@
       const s = swords[i];
 
       if (mode === "WATER_FLOW") {
-        // Coherent spatially smooth fluid waves (river-like laminar currents)
-        const flowPhase = s.phase * 0.08;
-        s.vel.x += Math.sin(s.pos.y * 0.42 + t * 1.8 + flowPhase) * 0.018;
-        s.vel.y += Math.cos(s.pos.x * 0.38 + t * 1.5 + flowPhase) * 0.016;
-        s.vel.z += Math.sin(s.pos.x * 0.35 - s.pos.y * 0.35 + t * 1.3) * 0.011;
+        // Real liquid current simulation: traveling river waves + smooth fluid ripples + dual-hand splash wakes
+        const wave1 = Math.sin(s.pos.x * 0.52 - t * 2.6 + s.pos.y * 0.25);
+        const wave2 = Math.cos(s.pos.y * 0.62 + t * 2.1 - s.pos.x * 0.22);
+        s.vel.x += (wave2 * 0.022) + Math.sin(t * 0.9 + s.pos.y * 0.35) * 0.014;
+        s.vel.y += (wave1 * 0.024) + Math.cos(t * 1.1 + s.pos.x * 0.40) * 0.014;
+        s.vel.z += Math.sin(s.pos.x * 0.45 + s.pos.y * 0.45 - t * 2.2) * 0.015;
 
         for (let h = 0; h < activeHands; h++) {
           const hc = handCenters[h];
@@ -479,37 +562,43 @@
           const dz = s.pos.z - hc.z;
           const distSq = dx * dx + dy * dy + dz * dz;
 
-          if (distSq < 72.25) { // 8.5^2 wider smooth two-hand fluid envelope
+          if (distSq < 81.0) { // 9.0^2 generous fluid wake radius
             const dist = Math.sqrt(distSq) + 0.001;
-            const influence = 1 - dist / 8.5;
+            const influence = 1 - dist / 9.0;
             const swirlSign = h === 0 ? 1 : -1;
-            s.vel.x += hv.x * influence * 0.42 + (-dy / dist) * swirlSign * influence * 0.055;
-            s.vel.y += hv.y * influence * 0.42 + (dx / dist) * swirlSign * influence * 0.055;
-            s.vel.z += hv.z * influence * 0.25;
+            const push = hv.length() * 0.14;
+            // Liquid splash + curl swirl wake around moving palms
+            s.vel.x += hv.x * influence * 0.46 + (-dy / dist) * swirlSign * influence * (0.065 + push * 0.3);
+            s.vel.y += hv.y * influence * 0.46 + (dx / dist) * swirlSign * influence * (0.065 + push * 0.3);
+            s.vel.z += Math.sin(dist * 1.4 - t * 4.0) * influence * 0.035;
           }
         }
 
-        // Flowing ribbon cohesion between both hands
+        // Gentle river bridge stream pulling water smoothly between both hands
         if (activeHands >= 2) {
           const midX = (handCenters[0].x + handCenters[1].x) * 0.5;
           const midY = (handCenters[0].y + handCenters[1].y) * 0.5;
-          s.vel.x += (midX - s.pos.x) * 0.0022;
-          s.vel.y += (midY - s.pos.y) * 0.0022;
+          s.vel.x += (midX - s.pos.x) * 0.0032;
+          s.vel.y += (midY - s.pos.y) * 0.0036;
         }
 
-        s.vel.x -= s.pos.x * 0.003;
-        s.vel.y -= s.pos.y * 0.0035;
-        s.vel.z -= s.pos.z * 0.006;
-        s.vel.multiplyScalar(0.935);
+        // Soft aquarium boundary containment
+        if (s.pos.x > 8.5) s.vel.x -= (s.pos.x - 8.5) * 0.03;
+        else if (s.pos.x < -8.5) s.vel.x -= (s.pos.x + 8.5) * 0.03;
+        if (s.pos.y > 5.0) s.vel.y -= (s.pos.y - 5.0) * 0.035;
+        else if (s.pos.y < -5.0) s.vel.y -= (s.pos.y + 5.0) * 0.035;
+        s.vel.z -= s.pos.z * 0.008;
+
+        s.vel.multiplyScalar(0.945);
         s.pos.add(s.vel);
 
-        if (s.vel.lengthSq() > 0.00015) {
+        if (s.vel.lengthSq() > 0.0001) {
           velNorm.copy(s.vel).normalize();
-          s.dir.lerp(velNorm, 0.24).normalize();
+          s.dir.lerp(velNorm, 0.28).normalize();
         }
       } else {
         const hasDir = formationFn(i, t, state);
-        const lerpSpeed = mode === "HAND_MIMIC" ? 0.28 : mode === "DIABLO_TEXT" ? 0.14 : mode === "DEVIL_FACE" ? 0.12 : 0.06;
+        const lerpSpeed = mode.startsWith("TWO_HAND") ? 0.26 : mode === "HAND_MIMIC" ? 0.28 : mode === "DIABLO_TEXT" ? 0.14 : mode === "DEVIL_FACE" ? 0.12 : 0.06;
         s.vel.subVectors(tempPos, s.pos).multiplyScalar(lerpSpeed);
         s.pos.add(s.vel);
 
@@ -527,6 +616,7 @@
       let scale = s.baseScale + Math.sin(t * s.speed * 2.0 + s.phase) * s.scaleAmp;
       if (mode === "DIABLO_TEXT") scale = 0.34;
       else if (mode === "HAND_MIMIC") scale = 0.32 + s.randA * 0.16;
+      else if (mode.startsWith("TWO_HAND")) scale = 0.34 + s.randA * 0.16;
       else if (mode === "WATER_FLOW") scale = 0.36 + s.randA * 0.24;
       else if (mode === "DEVIL_FACE") {
         scale = s.role === "HORN"

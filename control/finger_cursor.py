@@ -206,8 +206,20 @@ class FingerCursorController:
                 closed_flag = True
             elif len(smoothed) >= 2:
                 self._last_two_hand_time = now
-                gesture = "WATER FLOW"
                 closed_flag = False
+                u0 = self._fingers_up(raw_list[0])
+                u1 = self._fingers_up(raw_list[1])
+                p0 = self._dist2d(raw_list[0][4], raw_list[0][8]) / max(0.06, self._dist2d(raw_list[0][0], raw_list[0][9]))
+                p1 = self._dist2d(raw_list[1][4], raw_list[1][8]) / max(0.06, self._dist2d(raw_list[1][0], raw_list[1][9]))
+
+                if u0 == [True, False, False, False] and u1 == [True, False, False, False] and p0 > 0.34 and p1 > 0.34:
+                    gesture = "TWO HAND SQUARE"
+                elif u0 == [True, True, False, False] and u1 == [True, True, False, False] and p0 > 0.34 and p1 > 0.34:
+                    gesture = "TWO HAND VORTEX"
+                elif p0 < 0.32 and p1 < 0.32 and u0[1] and u1[1]:
+                    gesture = "TWO HAND SPHERE"
+                else:
+                    gesture = "WATER FLOW"
             elif (now - self._last_two_hand_time) < 0.30:
                 gesture = "WATER FLOW"
                 closed_flag = False
@@ -228,7 +240,7 @@ class FingerCursorController:
                 "closed": closed_flag,
                 "gesture": gesture,
             }
-            cv2.putText(frame, gesture, (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (50, 70, 255), 2)
+            cv2.putText(frame, gesture, (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (50, 70, 255), 2)
         else:
             if self._smoothed_hands and (now - self._last_valid_time) < 0.38:
                 return

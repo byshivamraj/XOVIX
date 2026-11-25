@@ -24,6 +24,7 @@ RELIABLE MULTI-STEP WORKFLOWS:
   1. `open_app` ("done": false).
   2. `steps`: `[{"action": "hotkey", "keys": ["ctrl", "f"]}, {"action": "wait", "seconds": 0.35}, {"action": "type", "text": "<contact>", "enter": false}]`, "done": false so search results appear on live screenshot.
   3. Look at screenshot: click matching contact row OR press `down` + `enter`, wait 0.4s, verify chat header matches, then `type` message with `"enter": true` ("done": true).
+- Browser & Search: Use `open_url` (e.g. `https://www.youtube.com/results?search_query=...`) or press `["ctrl", "t"]`/`["ctrl", "l"]` so searches never type into the wrong field.
 - Close tab -> `close_tab`. Close window -> `close_window`. Minimize -> `minimize_all`. Code files -> `create_file`.
 - For single utility commands (scroll/click/mute), reply briefly like "Done." or "Scrolled.".
 

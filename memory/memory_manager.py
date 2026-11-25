@@ -188,6 +188,12 @@ class MemoryManager:
         scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
         return [x[2] for x in scored[:limit]]
 
+    def get_recent_context(self, limit: int = 6) -> str:
+        recent = self.history[-limit:]
+        if not recent:
+            return "No previous commands yet."
+        return "\n".join(f"[{m['time']}] {m['role'].upper()}: {m['text']}" for m in recent)
+
     def get_full_memory_context(self, query: str = "", limit: int = 4) -> str:
         sections = [
             f"OPERATOR: {self.facts.get('user_name', 'Operator')} (Cmds logged: {len(self.commands_log)})"
