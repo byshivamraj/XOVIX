@@ -3,13 +3,13 @@
      1. EASY CONFIG â€” Edit counts, blood drips, and face size
      ========================================================= */
   const CONFIG = {
-    SWORD_COUNT: 720,
+    SWORD_COUNT: 600,
     IDLE_SHAPES: ["DIABLO_TEXT", "VORTEX", "SPHERE", "WINGS"],
     HAND_SCALE_X: 16,
     HAND_SCALE_Y: 11,
     HAND_SCALE_Z: 10,
-    BLOOD_STREAKS: 18,
-    BLOOD_DROPS: 24,
+    BLOOD_STREAKS: 14,
+    BLOOD_DROPS: 18,
     FACE_SWORD_SCALE: 0.82
   };
 
@@ -153,6 +153,29 @@
 
   const swordMesh = new THREE.InstancedMesh(createSwordGeometry(), swordMat, CONFIG.SWORD_COUNT);
   swordMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  // Creepy rotating geometric occult sigil ring in background (1 lightweight draw call)
+  const sigilVerts = [];
+  const pushSeg = (x1, y1, z1, x2, y2, z2) => sigilVerts.push(x1, y1, z1, x2, y2, z2);
+  const segs = 36;
+  for (let k = 0; k < segs; k++) {
+    const a1 = (k / segs) * Math.PI * 2;
+    const a2 = ((k + 1) / segs) * Math.PI * 2;
+    pushSeg(Math.cos(a1) * 7.2, Math.sin(a1) * 7.2, -3.5, Math.cos(a2) * 7.2, Math.sin(a2) * 7.2, -3.5);
+    if (k % 2 === 0) {
+      pushSeg(Math.cos(a1) * 6.3, Math.sin(a1) * 6.3, -3.5, Math.cos(a1) * 7.6, Math.sin(a1) * 7.6, -3.5);
+    }
+  }
+  for (let p = 0; p < 5; p++) {
+    const a1 = (p * 2 / 5) * Math.PI * 2 - Math.PI * 0.5;
+    const a2 = (((p + 2) % 5) * 2 / 5) * Math.PI * 2 - Math.PI * 0.5;
+    pushSeg(Math.cos(a1) * 6.25, Math.sin(a1) * 6.25, -3.6, Math.cos(a2) * 6.25, Math.sin(a2) * 6.25, -3.6);
+  }
+  const sigilGeo = new THREE.BufferGeometry();
+  sigilGeo.setAttribute("position", new THREE.Float32BufferAttribute(sigilVerts, 3));
+  const sigilMat = new THREE.LineBasicMaterial({ color: 0xff1a35, transparent: true, opacity: 0.20 });
+  const sigilRing = new THREE.LineSegments(sigilGeo, sigilMat);
+  scene.add(sigilRing);
 
   const tmpColor = new THREE.Color(0xffffff);
   for (let i = 0; i < CONFIG.SWORD_COUNT; i++) {
@@ -390,43 +413,76 @@
       return false;
     },
 
-    TWO_HAND_SQUARE(i, t) {
-      const s = swords[i];
+    TWO_HAND_SQUARE(i, t, state) {
       const h0 = handCenters[0];
       const h1 = handCenters[1];
       const cx = (h0.x + h1.x) * 0.5;
       const cy = (h0.y + h1.y) * 0.5;
-      const span = Math.max(2.6, Math.hypot(h1.x - h0.x, h1.y - h0.y) * 0.85);
-      const hw = span * 0.5;
-      const hh = Math.max(1.5, span * 0.44);
-      const hz = Math.max(1.2, span * 0.36);
-      const tilt = Math.atan2(h1.y - h0.y, h1.x - h0.x) * 0.45;
+      const span = Math.max(2.8, Math.hypot(h1.x - h0.x, h1.y - h0.y) * 0.88);
+      const hw = span * 0.52;
+      const hh = Math.max(1.7, span * 0.48);
+      const hz = Math.max(1.3, span * 0.36);
+      const tilt = Math.atan2(h1.y - h0.y, h1.x - h0.x) * 0.40;
       const cosT = Math.cos(tilt);
       const sinT = Math.sin(tilt);
+      const s = swords[i];
 
-      // 12 crisp 3D cube/square frame edges + diagonal struts
-      const edges = [
-        [[-1,-1,1],[1,-1,1]], [[1,-1,1],[1,1,1]], [[1,1,1],[-1,1,1]], [[-1,1,1],[-1,-1,1]],
-        [[-1,-1,-1],[1,-1,-1]], [[1,-1,-1],[1,1,-1]], [[1,1,-1],[-1,1,-1]], [[-1,1,-1],[-1,-1,-1]],
-        [[-1,-1,1],[-1,-1,-1]], [[1,-1,1],[1,-1,-1]], [[1,1,1],[1,1,-1]], [[-1,1,1],[-1,1,-1]]
-      ];
-      const e = edges[i % 12];
-      const u = s.randA;
-      const lx = (e[0][0] + (e[1][0] - e[0][0]) * u) * hw;
-      const ly = (e[0][1] + (e[1][1] - e[0][1]) * u) * hh;
-      const lz = (e[0][2] + (e[1][2] - e[0][2]) * u) * hz;
-      const dx = (e[1][0] - e[0][0]) * hw;
-      const dy = (e[1][1] - e[0][1]) * hh;
-      const dz = (e[1][2] - e[0][2]) * hz;
+      const frameCount = 192;
+      if (i < frameCount) {
+        const edges = [
+          [[-1,-1,1],[1,-1,1]], [[1,-1,1],[1,1,1]], [[1,1,1],[-1,1,1]], [[-1,1,1],[-1,-1,1]],
+          [[-1,-1,-1],[1,-1,-1]], [[1,-1,-1],[1,1,-1]], [[1,1,-1],[-1,1,-1]], [[-1,1,-1],[-1,-1,-1]],
+          [[-1,-1,1],[-1,-1,-1]], [[1,-1,1],[1,-1,-1]], [[1,1,1],[1,1,-1]], [[-1,1,1],[-1,1,-1]]
+        ];
+        const e = edges[i % 12];
+        const u = s.randA;
+        const lx = (e[0][0] + (e[1][0] - e[0][0]) * u) * hw;
+        const ly = (e[0][1] + (e[1][1] - e[0][1]) * u) * hh;
+        const lz = (e[0][2] + (e[1][2] - e[0][2]) * u) * hz;
+        const dx = (e[1][0] - e[0][0]) * hw;
+        const dy = (e[1][1] - e[0][1]) * hh;
+        const dz = (e[1][2] - e[0][2]) * hz;
 
+        tempPos.set(
+          cx + lx * cosT - ly * sinT + (s.randB - 0.5) * 0.08,
+          cy + lx * sinT + ly * cosT + (s.randC - 0.5) * 0.08,
+          lz + Math.sin(t * 2.0 + s.phase) * 0.06
+        );
+        tempDir.set(dx * cosT - dy * sinT, dx * sinT + dy * cosT, dz);
+        if (tempDir.lengthSq() > 0.0001) tempDir.normalize();
+        else tempDir.set(0, 1, 0);
+        return true;
+      }
+
+      // Live sensed 3D Face model floating right inside the 2-Hand Square!
+      const fPts = state.facePoints;
+      if (fPts && fPts.length > 0) {
+        const fp = fPts[(i - frameCount) % fPts.length];
+        const faceScale = Math.min(hw, hh) * 1.45;
+        const fx = fp[0] * faceScale;
+        const fy = fp[1] * faceScale;
+        const fz = fp[2] * faceScale * 1.35;
+        tempPos.set(
+          cx + fx * cosT - fy * sinT + (s.randB - 0.5) * 0.06,
+          cy + fx * sinT + fy * cosT + (s.randC - 0.5) * 0.06,
+          fz
+        );
+        tempDir.set(fp[0] * 0.35, fp[1] * 0.35, 1.0).normalize();
+        return true;
+      }
+
+      // Standby rotating holographic bust/core inside cube if face isn't in view yet
+      const innerIdx = i - frameCount;
+      const ratio = innerIdx / Math.max(1, CONFIG.SWORD_COUNT - frameCount);
+      const phi = Math.acos(1 - 2 * ratio);
+      const theta = Math.PI * (1 + Math.sqrt(5)) * innerIdx + t * 1.5;
+      const r = Math.min(hw, hh) * 0.58;
       tempPos.set(
-        cx + lx * cosT - ly * sinT + (s.randB - 0.5) * 0.10,
-        cy + lx * sinT + ly * cosT + (s.randC - 0.5) * 0.10,
-        lz + Math.sin(t * 2.0 + s.phase) * 0.08
+        cx + r * Math.sin(phi) * Math.cos(theta) * 0.8,
+        cy + r * Math.cos(phi) * 1.05,
+        r * Math.sin(phi) * Math.sin(theta) * 0.7
       );
-      tempDir.set(dx * cosT - dy * sinT, dx * sinT + dy * cosT, dz);
-      if (tempDir.lengthSq() > 0.0001) tempDir.normalize();
-      else tempDir.set(0, 1, 0);
+      tempDir.set(-Math.sin(theta), 0.25, Math.cos(theta)).normalize();
       return true;
     },
 
@@ -481,6 +537,7 @@
     handsLandmarks: [],
     handsClosed: false,
     gestureName: "STANDBY",
+    facePoints: [],
     mousePos: new THREE.Vector3(0, 0, 0)
   };
 
@@ -542,6 +599,13 @@
 
     const mode = getActiveMode();
     const formationFn = Formations[mode] || Formations.DIABLO_TEXT;
+
+    if (sigilRing) {
+      sigilRing.rotation.z = t * (state.voiceActive || mode === "DEVIL_FACE" ? 0.38 : 0.12);
+      sigilMat.opacity = (state.voiceActive || mode === "DEVIL_FACE")
+        ? 0.24 + state.audioLevel * 0.35
+        : 0.14 + Math.sin(t * 1.4) * 0.04;
+    }
 
     for (let i = 0; i < CONFIG.SWORD_COUNT; i++) {
       const s = swords[i];
@@ -616,7 +680,8 @@
       let scale = s.baseScale + Math.sin(t * s.speed * 2.0 + s.phase) * s.scaleAmp;
       if (mode === "DIABLO_TEXT") scale = 0.34;
       else if (mode === "HAND_MIMIC") scale = 0.32 + s.randA * 0.16;
-      else if (mode.startsWith("TWO_HAND")) scale = 0.34 + s.randA * 0.16;
+      else if (mode === "TWO_HAND_SQUARE" && i >= 192 && state.facePoints.length > 0) scale = 0.24 + s.randA * 0.08;
+      else if (mode.startsWith("TWO_HAND")) scale = 0.32 + s.randA * 0.14;
       else if (mode === "WATER_FLOW") scale = 0.36 + s.randA * 0.24;
       else if (mode === "DEVIL_FACE") {
         scale = s.role === "HORN"
@@ -669,10 +734,11 @@
       state.voiceActive = active;
       state.audioLevel = Math.min(1, Math.max(0, level));
     },
-    setHands(landmarksList, closed, gestureName) {
+    setHands(landmarksList, closed, gestureName, facePoints) {
       state.handsLandmarks = landmarksList || [];
       state.handsClosed = closed;
       state.gestureName = gestureName || "STANDBY";
+      state.facePoints = facePoints || [];
     }
   };
 })();

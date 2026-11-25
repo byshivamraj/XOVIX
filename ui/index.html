@@ -4,13 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DIABLO AI</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="js/three.min.js"></script>
 </head>
 <body>
+  <div class="crt-scanlines"></div>
   <canvas id="blood-canvas"></canvas>
   <canvas id="diablo-canvas"></canvas>
 
@@ -50,22 +48,76 @@
     </form>
   </div>
 
-  <!-- API Key Setup Guide PDF Modal -->
+  <!-- API Key Setup Guide & Security Modal (Always preserves Back to Login!) -->
   <div id="pdf-overlay" class="modal-overlay hidden">
     <div class="modal-card pdf-card">
       <div class="pdf-header">
         <div>
-          <h2>API KEY GUIDE <span>(PDF)</span></h2>
-          <p class="modal-sub" style="text-align:left;margin-bottom:0;">ALL 3 KEYS + NEVER SHARE SECURITY RULES</p>
+          <h2>API KEY GUIDE <span>&amp; PDF</span></h2>
+          <p class="modal-sub" style="text-align:left;margin-bottom:0;">LINKS OPEN SAFELY IN YOUR BROWSER — NEVER TRAPS DIABLO</p>
         </div>
         <div class="pdf-header-actions">
-          <button type="button" id="btn-pdf-external" class="secondary-btn compact-btn">OPEN EXTERNAL</button>
+          <button type="button" id="btn-pdf-external" class="secondary-btn compact-btn">OPEN PDF FILE</button>
           <button type="button" id="btn-pdf-download" class="secondary-btn compact-btn">SAVE PDF</button>
-          <button type="button" id="btn-close-pdf" class="primary-btn compact-btn">CLOSE</button>
+          <button type="button" id="btn-close-pdf" class="primary-btn compact-btn">&#8592; BACK TO DIABLO</button>
         </div>
       </div>
-      <iframe id="pdf-frame" class="pdf-frame" title="Diablo AI API Key Guide PDF"></iframe>
-      <p id="pdf-status-note" class="security-tip" style="margin:2px 0 0;">Keep all 3 API keys private — never share or upload them anywhere.</p>
+
+      <div class="guide-scroll">
+        <div class="security-tip" style="margin-bottom:4px;">
+          <b>&#9888; STRICT SECURITY RULE:</b> Never share your API keys, screenshots, or <code>.env</code> with friends, Discord/WhatsApp groups, or GitHub. Set monthly billing caps and revoke keys immediately if leaked.
+        </div>
+
+        <div class="api-guide-card">
+          <div class="api-guide-head">
+            <div>
+              <strong>1. GOOGLE GEMINI API KEY <span class="req-tag">REQUIRED</span></strong>
+              <span class="api-fmt">Format: AIza... &bull; Screen Vision &amp; PC Action Control</span>
+            </div>
+            <button type="button" class="open-ext-btn" data-ext-url="https://aistudio.google.com/app/apikey">OPEN PORTAL &#8599;</button>
+          </div>
+          <ol>
+            <li>Click <b>OPEN PORTAL</b> above (opens Google AI Studio in Chrome/Edge) and sign in.</li>
+            <li>Click <b>Create API key</b> &rarr; select or create a Google Cloud project.</li>
+            <li>Copy the key and paste it into <b>GOOGLE GEMINI API KEY</b> on Diablo Login.</li>
+          </ol>
+        </div>
+
+        <div class="api-guide-card">
+          <div class="api-guide-head">
+            <div>
+              <strong>2. DEEPSEEK API KEY <span class="req-tag">REQUIRED</span></strong>
+              <span class="api-fmt">Format: sk-... &bull; Reasoning, Code &amp; Fallback</span>
+            </div>
+            <button type="button" class="open-ext-btn" data-ext-url="https://platform.deepseek.com/api_keys">OPEN PORTAL &#8599;</button>
+          </div>
+          <ol>
+            <li>Click <b>OPEN PORTAL</b> above (DeepSeek Platform) and log in.</li>
+            <li>Go to <b>API keys &rarr; Create new API key</b> and name it <code>DiabloAI</code>.</li>
+            <li>Copy it <b>immediately</b> (shown only once!) and paste into Diablo Login.</li>
+          </ol>
+        </div>
+
+        <div class="api-guide-card">
+          <div class="api-guide-head">
+            <div>
+              <strong>3. GROQ API KEY <span class="opt-tag">OPTIONAL - RECOMMENDED</span></strong>
+              <span class="api-fmt">Format: gsk_... &bull; Sub-second Speed, Whisper Voice &amp; 18+ Mode</span>
+            </div>
+            <button type="button" class="open-ext-btn" data-ext-url="https://console.groq.com/keys">OPEN PORTAL &#8599;</button>
+          </div>
+          <ol>
+            <li>Click <b>OPEN PORTAL</b> above (Groq Console) and sign in with Google/GitHub.</li>
+            <li>Click <b>Create API Key</b>, copy your <code>gsk_...</code> key, and paste into Groq Key.</li>
+            <li>Enables studio-grade Whisper voice recognition &amp; ultra-fast responses!</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="pdf-footer-row">
+        <p id="pdf-status-note" class="security-tip" style="flex:1;margin:0;">All links launch externally — click BACK TO DIABLO anytime to enter keys.</p>
+        <button type="button" id="btn-back-pdf-bottom" class="primary-btn compact-btn">&#8592; BACK TO LOGIN</button>
+      </div>
     </div>
   </div>
 
@@ -88,16 +140,24 @@
   <!-- LEFT SIDEBAR -->
   <aside class="left-sidebar">
     <div class="panel-header">
-      <span>• 01 SYSTEM DIAGNOSTICS</span>
+      <span>• 01 ABYSSAL TELEMETRY</span>
       <span class="status-live">LIVE</span>
     </div>
 
     <div class="diag-block">
-      <div class="diag-row"><span>CPU CORE LOAD</span><span id="cpu-val">18%</span></div>
+      <div class="diag-row"><span>SOUL CORE LOAD</span><span id="cpu-val">18%</span></div>
       <div class="bar-track"><div class="bar-fill" id="cpu-bar" style="width: 18%"></div></div>
 
-      <div class="diag-row"><span>RAM ALLOCATION</span><span id="ram-val">42%</span></div>
+      <div class="diag-row"><span>VOID ALLOCATION</span><span id="ram-val">42%</span></div>
       <div class="bar-track"><div class="bar-fill" id="ram-bar" style="width: 42%"></div></div>
+
+      <div class="creepy-graph-wrap">
+        <div class="graph-head">
+          <span>NEURAL WAVE / PULSE</span>
+          <span id="bpm-val">66 BPM</span>
+        </div>
+        <canvas id="creepy-graph" width="244" height="64"></canvas>
+      </div>
     </div>
 
     <div class="panel-header sub-header">
@@ -146,7 +206,7 @@
     <div class="gesture-guide" id="gesture-guide">
       <p><b>1 HAND OPEN:</b> Swords copy your exact hand</p>
       <p><b>2 HANDS OPEN:</b> Fluid Liquid Water Flow</p>
-      <p><b>2 HANDS POINT (☝☝):</b> 3D Square Box Frame</p>
+      <p><b>2 HANDS POINT (☝☝):</b> 3D Square + Live 3D Face</p>
       <p><b>2 HANDS V-SIGN (✌✌):</b> Vortex | <b>PINCH (👌👌):</b> Orb</p>
       <p><b>CLOSED FIST (✊):</b> Summon Diablo Devil Face</p>
     </div>

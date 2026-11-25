@@ -111,6 +111,49 @@ def get_audio_status() -> dict:
     return {"ok": False, "volume": None, "muted": None}
 
 
+def get_system_audio_peak() -> float:
+    """Returns real-time Windows default output speaker peak (0.0..1.0) via IAudioMeterInformation."""
+    if comtypes is None:
+        return 0.0
+    try:
+        comtypes.CoInitialize()
+    except Exception:
+        pass
+
+    clsid_enum = GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
+    iid_enum = GUID("{A95664D2-9614-4F35-A746-DE8DB63617E6}")
+    iid_dev = GUID("{D666063F-1587-4E43-81F1-B948E807363F}")
+    iid_meter = GUID("{C02216F6-8C67-4B5B-9D00-D008E73E0064}")
+
+    class IAudioMeterInformation(IUnknown):
+        _iid_ = iid_meter
+        _methods_ = [
+            COMMETHOD([], ctypes.HRESULT, "GetPeakValue", (["out"], POINTER(ctypes.c_float), "pfPeak")),
+        ]
+
+    class IMMDevice(IUnknown):
+        _iid_ = iid_dev
+        _methods_ = [
+            COMMETHOD([], ctypes.HRESULT, "Activate", (["in"], POINTER(GUID), "iid"), (["in"], ctypes.c_uint32, "dwClsCtx"), (["in"], ctypes.c_void_p, "pActivationParams"), (["out"], POINTER(ctypes.c_void_p), "ppInterface")),
+        ]
+
+    class IMMDeviceEnumerator(IUnknown):
+        _iid_ = iid_enum
+        _methods_ = [
+            COMMETHOD([], ctypes.HRESULT, "EnumAudioEndpoints", (["in"], ctypes.c_int, "dataFlow"), (["in"], ctypes.c_uint32, "dwStateMask"), (["out"], POINTER(ctypes.c_void_p), "ppDevices")),
+            COMMETHOD([], ctypes.HRESULT, "GetDefaultAudioEndpoint", (["in"], ctypes.c_int, "dataFlow"), (["in"], ctypes.c_int, "role"), (["out"], POINTER(POINTER(IMMDevice)), "ppEndpoint")),
+        ]
+
+    try:
+        enum = comtypes.CoCreateInstance(clsid_enum, IMMDeviceEnumerator, comtypes.CLSCTX_INPROC_SERVER)
+        dev = enum.GetDefaultAudioEndpoint(0, 1)
+        ptr = dev.Activate(ctypes.byref(iid_meter), CLSCTX_ALL, None)
+        meter = cast(ptr, POINTER(IAudioMeterInformation))
+        return max(0.0, min(1.0, float(meter.GetPeakValue())))
+    except Exception:
+        return 0.0
+
+
 def set_system_volume(level: int) -> str:
     target = max(0, min(100, int(round(float(level)))))
     vol = _get_endpoint_volume()
@@ -494,42 +537,50 @@ def smart_open(target: str) -> str:
     # 3. Inspect real installation status before attempting launch
     status = inspect_app_status(t)
 
-    # 4. Launch Start App via explorer shell:AppsFolder (handles WhatsApp UWP, Telegram, Brave, Chrome, VS Code reliably!)
+    # 4. Launch Start App via explorer shell:AppsFolder (verify window actually opens & didn't crash!)
     if status["start_app"]:
         appid = status["start_app"]["appid"]
         try:
             subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{appid}"])
-            wait_for_window(low, timeout=4.5)
-            return f"Launched {status['start_app']['name']} desktop app."
-        except Exception:
-            pass
+            if wait_for_window(low, timeout=5.0) or focus_window(low):
+                return f"Launched {status['start_app']['name']} desktop app."
+            return f"FAILED: '{t}' launched but its window crashed or did not open."
+        except Exception as e:
+            return f"FAILED: Could not start '{t}' ({e})."
 
-    # 5. Direct Windows PATH executable (notepad, calc, cmd, code, etc.)
+    # 5. Direct Windows PATH executable (verify process stays alive & window appears!)
     if status["exe"]:
         try:
-            subprocess.Popen([status["exe"]])
-            wait_for_window(low, timeout=3.5)
-            return f"Opened {t} executable on PC."
-        except Exception:
-            pass
+            proc = subprocess.Popen([status["exe"]])
+            win_ok = wait_for_window(low, timeout=4.5) or focus_window(low)
+            rc = proc.poll()
+            if rc is not None and rc != 0:
+                return f"FAILED: '{t}' crashed immediately on launch (exit code {rc})."
+            if win_ok:
+                return f"Opened {t} executable on PC."
+            return f"FAILED: '{t}' did not open a visible window or crashed."
+        except Exception as e:
+            return f"FAILED: Could not run '{t}' ({e})."
 
     # 6. Start Menu shortcut (.lnk)
     if status["shortcut"]:
         try:
             os.startfile(status["shortcut"])
-            wait_for_window(low, timeout=4.0)
-            return f"Opened {t} shortcut on PC."
-        except Exception:
-            pass
+            if wait_for_window(low, timeout=4.5) or focus_window(low):
+                return f"Opened {t} shortcut on PC."
+            return f"FAILED: '{t}' shortcut launched but window crashed or did not open."
+        except Exception as e:
+            return f"FAILED: Could not open '{t}' shortcut ({e})."
 
     # 7. Registry-verified URI scheme
     if status["uri"]:
         try:
             subprocess.Popen(["cmd", "/c", "start", "", status["uri"]], shell=True)
-            wait_for_window(low, timeout=4.0)
-            return f"Launched {t} via URI."
-        except Exception:
-            pass
+            if wait_for_window(low, timeout=4.5) or focus_window(low):
+                return f"Launched {t} via URI."
+            return f"FAILED: '{t}' URI launched but window crashed or did not appear."
+        except Exception as e:
+            return f"FAILED: Could not open '{t}' URI ({e})."
 
     # 8. Check explicit web site request vs missing desktop app
     if low in ("youtube", "google", "gmail", "github", "chatgpt", "netflix", "x", "twitter", "facebook", "reddit", "whatsapp web"):

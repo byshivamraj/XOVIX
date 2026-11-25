@@ -2,6 +2,7 @@ import re
 import threading
 import time
 from control.os_actions import (
+    APP_ALIASES,
     execute_action,
     focus_window,
     get_foreground_window_title,
@@ -115,6 +116,10 @@ class DiabloAgent:
         final_reply = "Done."
         active_target_app = ""
         task_success = True
+        unresolved_failure = False
+        last_error_reason = ""
+        last_fail_sig = ""
+        repeat_fail_streak = 0
         cancelled = False
 
         try:
@@ -176,14 +181,28 @@ class DiabloAgent:
 
                 actions_to_run = []
                 raw_steps = decision.get("steps")
+                single_act = decision.get("action", {"action": "none"})
+                single_valid = (
+                    isinstance(single_act, dict)
+                    and str(single_act.get("action", "none")).lower().strip() not in ("", "none")
+                )
+
                 if isinstance(raw_steps, list) and len(raw_steps) > 0:
-                    for sub in raw_steps[:5]:
-                        if isinstance(sub, dict) and str(sub.get("action", "none")).lower().strip() not in ("", "none"):
-                            actions_to_run.append(sub)
-                else:
-                    single_act = decision.get("action", {"action": "none"})
-                    if isinstance(single_act, dict) and str(single_act.get("action", "none")).lower().strip() not in ("", "none"):
-                        actions_to_run.append(single_act)
+                    cleaned_steps = [
+                        sub for sub in raw_steps[:5]
+                        if isinstance(sub, dict) and str(sub.get("action", "none")).lower().strip() not in ("", "none")
+                    ]
+                    # Rescue plans where LLM puts step 1 in 'action' and remaining actions in 'steps'
+                    if single_valid and cleaned_steps:
+                        s_sig = (str(single_act.get("action", "")).lower().strip(), str(single_act.get("target", "")), str(single_act.get("url", "")), str(single_act.get("text", "")))
+                        r0_sig = (str(cleaned_steps[0].get("action", "")).lower().strip(), str(cleaned_steps[0].get("target", "")), str(cleaned_steps[0].get("url", "")), str(cleaned_steps[0].get("text", "")))
+                        if s_sig != r0_sig:
+                            cleaned_steps.insert(0, single_act)
+                    elif single_valid and not cleaned_steps:
+                        cleaned_steps.append(single_act)
+                    actions_to_run = cleaned_steps[:5]
+                elif single_valid:
+                    actions_to_run.append(single_act)
 
                 last_act_type = "none"
                 missing_detected = False
@@ -228,13 +247,23 @@ class DiabloAgent:
                         step_log.append(f"Step {step} ({act_type}): {result}")
                         continue
 
-                    # Auto-correct window focus before sending keystrokes/clicks to an app
+                    # Auto-correct window focus if focus is wrong/drifted before keystrokes; abort cleanly if target app crashed
                     if act_type in ("type", "hotkey", "press") and active_target_app:
                         fg = get_foreground_window_title().lower()
-                        if "diablo" in fg or not fg:
+                        target_terms = APP_ALIASES.get(active_target_app.lower(), [active_target_app.lower()])
+                        on_target = any(term in fg for term in target_terms)
+                        if not on_target:
                             focused = focus_window(active_target_app)
                             if focused:
                                 self.memory.add_lesson(f"Auto-refocused '{active_target_app}' when focus drifted to '{fg or 'Desktop'}'.")
+                            elif f"launched {active_target_app.lower()}" in " ".join(step_log).lower() or f"opened {active_target_app.lower()}" in " ".join(step_log).lower():
+                                result = f"FAILED: Target window '{active_target_app}' closed or crashed before '{act_type}'."
+                                step_log.append(f"Step {step} ({act_type}): {result}")
+                                needs_correction = True
+                                unresolved_failure = True
+                                task_success = False
+                                last_error_reason = result
+                                break
 
                     try:
                         result = execute_action(act, sw, sh)
@@ -242,17 +271,31 @@ class DiabloAgent:
                         result = f"Action {act_type} error: {ex}"
                         task_success = False
                         needs_correction = True
+                        unresolved_failure = True
+                        last_error_reason = result
                         print(f"[ACTION WARN] {result}")
 
-                    if dedup_key and "missing_app:" not in result.lower():
+                    low_res = result.lower()
+                    if dedup_key and "missing_app:" not in low_res and "failed:" not in low_res:
                         opened_targets.add(dedup_key)
 
                     step_log.append(f"Step {step} ({act_type}): {result}")
-                    low_res = result.lower()
                     if "missing_app:" in low_res:
                         missing_detected = True
-                    if "not found" in low_res or "failed" in low_res or "error:" in low_res:
+                        unresolved_failure = False
+                        repeat_fail_streak = 0
+                    elif "not found" in low_res or "failed" in low_res or "error:" in low_res:
                         needs_correction = True
+                        unresolved_failure = True
+                        task_success = False
+                        last_error_reason = result
+                        fail_sig = f"{act_type}:{act.get('target', '')}:{act.get('url', '')}:{result}"
+                        repeat_fail_streak = (repeat_fail_streak + 1) if fail_sig == last_fail_sig else 1
+                        last_fail_sig = fail_sig
+                    else:
+                        unresolved_failure = False
+                        repeat_fail_streak = 0
+                        last_fail_sig = ""
 
                     if status_callback:
                         status_callback(f"DIABLO: {result}")
@@ -271,12 +314,18 @@ class DiabloAgent:
                             paused_for_vision = True
                             break
 
-                    wait_sec = 0.55 if act_type in ("open_app", "open_url", "open_web") else (0.0 if act_type == "wait" else 0.16)
+                    wait_sec = 0.75 if (act_type == "open_app" and ("launched" in low_res or "opened" in low_res)) else (
+                        0.55 if act_type in ("open_url", "open_web") else (0.0 if act_type == "wait" else 0.16)
+                    )
                     if wait_sec > 0 and _sleep_check(wait_sec, ev):
                         cancelled = True
                         break
 
                 if cancelled:
+                    break
+
+                # Circuit breaker: avoid wasting steps repeating identical unresolved failures
+                if repeat_fail_streak >= 2:
                     break
 
                 if (missing_detected or needs_correction or paused_for_vision) and step < self.max_steps:
@@ -296,6 +345,13 @@ class DiabloAgent:
         if cancelled:
             self.memory.record_command_execution(req, cmd_lang, step_log, "Interrupted by new command.", False)
             return "Interrupted."
+
+        # Never report optimistic 'Done.' when the last step actually failed or crashed
+        if unresolved_failure and last_error_reason:
+            if cmd_lang == "HINDI":
+                final_reply = f"Yeh kaam complete nahi ho paya: {last_error_reason}"
+            else:
+                final_reply = f"That step failed and could not complete: {last_error_reason}"
 
         self.memory.add("diablo", final_reply)
         self.memory.record_command_execution(req, cmd_lang, step_log, final_reply, task_success)

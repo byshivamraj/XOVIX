@@ -6,8 +6,8 @@
   --panel-bg: rgba(12, 2, 4, 0.78);
   --panel-border: rgba(255, 26, 53, 0.38);
   --text-main: #f5f5f7;
-  --font-title: "Cinzel Decorative", serif;
-  --font-ui: "Rajdhani", "Segoe UI", sans-serif;
+  --font-title: "Cinzel Decorative", "Georgia", "Times New Roman", serif;
+  --font-ui: "Rajdhani", "Segoe UI", system-ui, sans-serif;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
@@ -19,6 +19,38 @@ html, body {
   font-family: var(--font-ui);
   color: var(--text-main);
   background: radial-gradient(circle at 50% 48%, var(--bg-center) 0%, var(--bg-mid) 44%, var(--bg-edge) 86%);
+}
+
+.crt-scanlines {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0px, rgba(0, 0, 0, 0.16) 1px, transparent 1px, transparent 4px),
+    radial-gradient(circle at 50% 50%, transparent 56%, rgba(0, 0, 0, 0.58) 100%);
+}
+
+.creepy-graph-wrap {
+  margin-top: 6px;
+  padding: 6px 7px 5px;
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 26, 53, 0.32);
+  border-radius: 6px;
+}
+.graph-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  color: rgba(255, 110, 125, 0.85);
+  margin-bottom: 4px;
+}
+#creepy-graph {
+  width: 100%;
+  height: 64px;
+  display: block;
 }
 
 #blood-canvas, #diablo-canvas {
@@ -384,13 +416,79 @@ html, body {
   font-size: 0.72rem;
   letter-spacing: 0.12em;
 }
-.pdf-frame {
+.guide-scroll {
   flex: 1;
-  width: 100%;
-  min-height: 360px;
-  border: 1px solid rgba(255, 26, 53, 0.4);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+.api-guide-card {
+  background: rgba(8, 2, 4, 0.88);
+  border: 1px solid rgba(255, 26, 53, 0.35);
+  border-left: 4px solid var(--accent-red);
   border-radius: 8px;
-  background: #141418;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.api-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.api-guide-head strong {
+  display: block;
+  font-size: 0.86rem;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+}
+.api-fmt {
+  display: block;
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.62);
+}
+.req-tag, .opt-tag {
+  font-size: 0.64rem;
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-left: 6px;
+  letter-spacing: 0.1em;
+}
+.req-tag { background: rgba(255, 26, 53, 0.25); color: #ff6b7a; border: 1px solid #ff1a35; }
+.opt-tag { background: rgba(255, 190, 60, 0.15); color: #ffd479; border: 1px solid rgba(255, 190, 60, 0.5); }
+.api-guide-card ol {
+  margin-left: 18px;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.86);
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.open-ext-btn {
+  background: rgba(255, 26, 53, 0.24);
+  color: #ffffff;
+  border: 1px solid var(--accent-red);
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+.open-ext-btn:hover { background: var(--accent-red); }
+.pdf-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  flex-wrap: wrap;
 }
 
 .modal-card h2 { font-family: var(--font-title); text-align: center; font-size: 1.65rem; letter-spacing: 0.14em; }

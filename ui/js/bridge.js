@@ -11,11 +11,13 @@
 
   const btnOpenGuide = document.getElementById("btn-open-guide");
   const pdfOverlay = document.getElementById("pdf-overlay");
-  const pdfFrame = document.getElementById("pdf-frame");
   const btnPdfExternal = document.getElementById("btn-pdf-external");
   const btnPdfDownload = document.getElementById("btn-pdf-download");
   const btnClosePdf = document.getElementById("btn-close-pdf");
+  const btnBackPdfBottom = document.getElementById("btn-back-pdf-bottom");
   const pdfStatusNote = document.getElementById("pdf-status-note");
+  const creepyGraph = document.getElementById("creepy-graph");
+  const bpmVal = document.getElementById("bpm-val");
 
   const phoneOverlay = document.getElementById("phone-overlay");
   const remoteQrImg = document.getElementById("remote-qr-img");
@@ -197,19 +199,28 @@
   });
 
   if (btnOpenGuide && pdfOverlay) {
-    btnOpenGuide.addEventListener("click", async () => {
-      let pdfUrl = "http://127.0.0.1:8765/api/guide.pdf#toolbar=1&view=FitH";
-      if (window.pywebview && window.pywebview.api && window.pywebview.api.open_api_guide) {
-        try {
-          const res = await window.pywebview.api.open_api_guide(false);
-          if (res && res.url) pdfUrl = `${res.url}#toolbar=1&view=FitH`;
-        } catch (e) {}
-      }
-      if (pdfFrame) pdfFrame.src = pdfUrl;
-      if (pdfStatusNote) pdfStatusNote.textContent = "Keep all 3 API keys private — never share or upload them anywhere.";
+    btnOpenGuide.addEventListener("click", () => {
+      if (pdfStatusNote) pdfStatusNote.textContent = "All links launch externally — click BACK TO DIABLO anytime to enter keys.";
       pdfOverlay.classList.remove("hidden");
     });
   }
+
+  document.querySelectorAll(".open-ext-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const extUrl = btn.getAttribute("data-ext-url");
+      if (!extUrl) return;
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.open_external_url) {
+        const res = await window.pywebview.api.open_external_url(extUrl);
+        if (pdfStatusNote) {
+          pdfStatusNote.textContent = (res && res.ok)
+            ? `Opened ${extUrl} in your system browser. Return here to paste your key!`
+            : (res && res.error) || "Could not open browser.";
+        }
+      } else {
+        window.open(extUrl, "_blank", "noopener,noreferrer");
+      }
+    });
+  });
 
   if (btnPdfExternal) {
     btnPdfExternal.addEventListener("click", async () => {
@@ -217,11 +228,11 @@
         const res = await window.pywebview.api.open_api_guide(true);
         if (pdfStatusNote) {
           pdfStatusNote.textContent = (res && res.ok)
-            ? "Opened API Guide PDF in your system PDF viewer / browser."
+            ? "Opened Diablo_AI_API_Key_Guide.pdf in your default PDF viewer."
             : (res && res.error) || "Could not open external viewer.";
         }
       } else {
-        window.open("http://127.0.0.1:8765/api/guide.pdf", "_blank");
+        window.open("http://127.0.0.1:8765/api/guide.pdf", "_blank", "noopener,noreferrer");
       }
     });
   }
@@ -239,11 +250,16 @@
     });
   }
 
-  if (btnClosePdf && pdfOverlay) {
-    btnClosePdf.addEventListener("click", () => {
-      pdfOverlay.classList.add("hidden");
-    });
-  }
+  const closeGuideModal = () => {
+    if (pdfOverlay) pdfOverlay.classList.add("hidden");
+  };
+  if (btnClosePdf) btnClosePdf.addEventListener("click", closeGuideModal);
+  if (btnBackPdfBottom) btnBackPdfBottom.addEventListener("click", closeGuideModal);
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && pdfOverlay && !pdfOverlay.classList.contains("hidden")) {
+      closeGuideModal();
+    }
+  });
 
   // --- 2. OFFLINE QR PHONE REMOTE MODAL ---
   if (btnPhone) {
@@ -385,7 +401,7 @@
           const resp = await fetch("http://127.0.0.1:8765/api/hands", { cache: "no-store" });
           if (resp.ok && handEnabled) {
             const data = await resp.json();
-            window.DiabloGraphics.setHands(data.hands || [], !!data.closed, data.gesture || "STANDBY");
+            window.DiabloGraphics.setHands(data.hands || [], !!data.closed, data.gesture || "STANDBY", data.face || []);
             if (teleMode && !cursorEnabled) {
               teleMode.textContent = data.gesture || "STANDBY";
             }
@@ -543,6 +559,63 @@
       }).catch((err) => console.warn("fallback command error:", err));
     }
   });
+
+  // --- 7. CREEPY NEURAL ECG & SPECTRAL OSCILLOSCOPE (Zero UI Lag, 18 FPS) ---
+  if (creepyGraph) {
+    const gCtx = creepyGraph.getContext("2d");
+    const gw = creepyGraph.width;
+    const gh = creepyGraph.height;
+    const ecgHist = new Array(64).fill(0);
+    let ecgPhase = 0;
+
+    setInterval(() => {
+      const gfx = window.DiabloGraphics ? window.DiabloGraphics.state : null;
+      const lvl = gfx ? gfx.audioLevel || 0 : 0;
+      const active = (gfx && (gfx.voiceActive || gfx.forceFace || (gfx.handsLandmarks && gfx.handsLandmarks.length > 0))) || cursorEnabled;
+      const bpm = Math.round(62 + lvl * 78 + (active ? 14 : 0) + (Math.random() * 4 - 2));
+      if (bpmVal) bpmVal.textContent = `${bpm} BPM`;
+
+      ecgPhase = (ecgPhase + (active ? 0.24 : 0.14)) % 1.0;
+      let val = Math.sin(ecgPhase * Math.PI * 2) * 0.08 + (Math.random() - 0.5) * (0.06 + lvl * 0.45);
+      if (ecgPhase > 0.42 && ecgPhase < 0.46) val = -0.32;
+      else if (ecgPhase >= 0.46 && ecgPhase < 0.51) val = 0.88 + lvl * 0.25;
+      else if (ecgPhase >= 0.51 && ecgPhase < 0.56) val = -0.58 - lvl * 0.2;
+      else if (ecgPhase >= 0.62 && ecgPhase < 0.72) val = 0.24;
+
+      ecgHist.shift();
+      ecgHist.push(Math.max(-1, Math.min(1, val)));
+
+      gCtx.clearRect(0, 0, gw, gh);
+      gCtx.strokeStyle = "rgba(255, 26, 53, 0.14)";
+      gCtx.lineWidth = 1;
+      gCtx.beginPath();
+      gCtx.moveTo(0, gh * 0.5);
+      gCtx.lineTo(gw, gh * 0.5);
+      gCtx.stroke();
+
+      // Eerie background spectral bars
+      gCtx.fillStyle = "rgba(255, 26, 53, 0.22)";
+      const bars = 24;
+      const barW = gw / bars;
+      for (let b = 0; b < bars; b++) {
+        const s = Math.abs(ecgHist[(b * 2) % ecgHist.length]);
+        const bh = Math.max(3, s * gh * 0.55 + (active ? Math.random() * 8 : 2));
+        gCtx.fillRect(b * barW + 1, gh - bh, Math.max(2, barW - 3), bh);
+      }
+
+      // Razor crimson ECG heartbeat wave
+      gCtx.strokeStyle = active ? "#ff4d63" : "#ff1a35";
+      gCtx.lineWidth = 1.6;
+      gCtx.beginPath();
+      for (let i = 0; i < ecgHist.length; i++) {
+        const px = (i / (ecgHist.length - 1)) * gw;
+        const py = gh * 0.48 - ecgHist[i] * (gh * 0.38);
+        if (i === 0) gCtx.moveTo(px, py);
+        else gCtx.lineTo(px, py);
+      }
+      gCtx.stroke();
+    }, 55);
+  }
 
   window.diabloUI = {
     setSubtitle(msg) { subtitle.textContent = msg; },

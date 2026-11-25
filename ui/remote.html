@@ -131,10 +131,13 @@
 
   <div class="hud-box" id="hud-text">Diablo AI connected and ready.</div>
 
-  <button class="btn-mic-large" id="btn-voice" type="button">🎤 TAP & SPEAK COMMAND</button>
+  <div class="click-row">
+    <button class="btn-mic-large" id="btn-voice" type="button" style="font-size:0.86rem;padding:12px 8px;">🎤 SPEAK (PHONE)</button>
+    <button class="btn-mic-large" id="btn-pc-mic" type="button" style="font-size:0.86rem;padding:12px 8px;">🎙 PC MIC: OFF</button>
+  </div>
 
   <form class="cmd-group" id="cmd-form">
-    <input type="text" id="cmd-text" placeholder="Message or command Diablo..." autocomplete="off" />
+    <input type="text" id="cmd-text" placeholder="Type or tap keyboard mic 🎙..." autocomplete="off" />
     <button type="submit">SEND</button>
   </form>
 
@@ -151,6 +154,9 @@
     <button type="button" onclick="sendAction('scroll', {amount: 450})">▲ SCROLL UP</button>
     <button type="button" onclick="sendAction('scroll', {amount: -450})">▼ SCROLL DOWN</button>
     <button type="button" onclick="sendAction('close_tab')">✖ CLOSE TAB</button>
+    <button type="button" onclick="sendAction('volume_down', {step: 15})">🔉 VOL -</button>
+    <button type="button" onclick="sendAction('toggle_mute')">🔇 MUTE</button>
+    <button type="button" onclick="sendAction('volume_up', {step: 15})">🔊 VOL +</button>
     <button type="button" onclick="sendAction('minimize_all')">_ MINIMIZE</button>
     <button type="button" onclick="sendAction('close_window')">⏻ CLOSE APP</button>
     <button type="button" onclick="sendAction('press', {key: 'enter'})">⏎ ENTER</button>
@@ -162,9 +168,31 @@
     const cmdForm = document.getElementById("cmd-form");
     const cmdText = document.getElementById("cmd-text");
     const btnVoice = document.getElementById("btn-voice");
+    const btnPcMic = document.getElementById("btn-pc-mic");
     const trackpad = document.getElementById("trackpad");
     let isRecording = false;
     let isSendingCommand = false;
+    let pcMicOn = false;
+
+    if (btnPcMic) {
+      btnPcMic.addEventListener("click", async () => {
+        pcMicOn = !pcMicOn;
+        try {
+          const r = await fetch("/api/toggle_mic", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enable: pcMicOn })
+          });
+          const d = await r.json();
+          pcMicOn = !!(d && d.active);
+        } catch (e) {
+          pcMicOn = false;
+        }
+        btnPcMic.classList.toggle("recording", pcMicOn);
+        btnPcMic.textContent = pcMicOn ? "🎙 PC MIC: ON" : "🎙 PC MIC: OFF";
+        hudText.textContent = pcMicOn ? "PC Microphone ON — speak to your PC!" : "PC Microphone OFF.";
+      });
+    }
 
     async function sendCommand(text) {
       const clean = (text || "").trim();
@@ -294,7 +322,13 @@
     }, { passive: false });
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition) {
+
+    function fallbackKeyboardVoiceNotice(reason) {
+      hudText.textContent = reason + " Tap keyboard 🎙 mic below to speak & press SEND (or turn on PC MIC).";
+      cmdText.focus();
+    }
+
+    if (SpeechRecognition && (window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       const recognizer = new SpeechRecognition();
       recognizer.lang = "en-IN";
       recognizer.continuous = false;
@@ -303,7 +337,7 @@
       recognizer.onstart = () => {
         isRecording = true;
         btnVoice.classList.add("recording");
-        btnVoice.textContent = "🔴 LISTENING... SPEAK NOW";
+        btnVoice.textContent = "🔴 LISTENING...";
       };
 
       recognizer.onresult = (evt) => {
@@ -314,23 +348,27 @@
       recognizer.onend = () => {
         isRecording = false;
         btnVoice.classList.remove("recording");
-        btnVoice.textContent = "🎤 TAP & SPEAK COMMAND";
+        btnVoice.textContent = "🎤 SPEAK (PHONE)";
       };
 
-      recognizer.onerror = () => {
+      recognizer.onerror = (evt) => {
         isRecording = false;
         btnVoice.classList.remove("recording");
-        btnVoice.textContent = "🎤 TAP & SPEAK COMMAND";
+        btnVoice.textContent = "🎤 SPEAK (PHONE)";
+        fallbackKeyboardVoiceNotice("Phone browser blocked mic (" + (evt && evt.error ? evt.error : "HTTP") + ").");
       };
 
       btnVoice.addEventListener("click", () => {
-        if (!isRecording) recognizer.start();
-        else recognizer.stop();
+        try {
+          if (!isRecording) recognizer.start();
+          else recognizer.stop();
+        } catch (err) {
+          fallbackKeyboardVoiceNotice("Browser mic busy.");
+        }
       });
     } else {
       btnVoice.addEventListener("click", () => {
-        const text = prompt("Enter command for Diablo:");
-        if (text) sendCommand(text);
+        fallbackKeyboardVoiceNotice("Mobile browsers block web mic on HTTP.");
       });
     }
   </script>

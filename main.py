@@ -11,9 +11,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import pyautogui
-import qrcode
 import webview
 
 # Configure Windows Per-Monitor DPI Awareness so screen vision coordinates match physical pixels 1:1
@@ -28,18 +27,73 @@ except Exception:
 user32 = ctypes.windll.user32
 
 from control.autostart import enable_autostart, disable_autostart, is_autostart_enabled
-from control.finger_cursor import FingerCursorController
-from control.os_actions import execute_action
-from core.agent_loop import DiabloAgent
 from core.paths import get_env_path, get_config_path, get_ui_path, get_app_dir, get_bundle_dir
-from voice.listener import DiabloListener
-from voice.speaker import DiabloSpeaker
 
 REMOTE_PORT = 8765
 MAIN_WINDOW = None
-CURSOR_CTRL = FingerCursorController()
-AGENT = DiabloAgent(max_steps=8)
+CURSOR_CTRL = None
+AGENT = None
+SPEAKER = None
+LISTENER = None
 LAST_HUD_STATUS = "Diablo AI connected and ready."
+_SUBSYS_LOCK = threading.RLock()
+
+
+def get_cursor():
+    global CURSOR_CTRL
+    if CURSOR_CTRL is None:
+        with _SUBSYS_LOCK:
+            if CURSOR_CTRL is None:
+                from control.finger_cursor import FingerCursorController
+                CURSOR_CTRL = FingerCursorController()
+    return CURSOR_CTRL
+
+
+def get_agent():
+    global AGENT
+    if AGENT is None:
+        with _SUBSYS_LOCK:
+            if AGENT is None:
+                from core.agent_loop import DiabloAgent
+                AGENT = DiabloAgent(max_steps=8)
+    return AGENT
+
+
+def get_speaker():
+    global SPEAKER
+    if SPEAKER is None:
+        with _SUBSYS_LOCK:
+            if SPEAKER is None:
+                from voice.speaker import DiabloSpeaker
+                SPEAKER = DiabloSpeaker(on_speaking_change=_ui_set_speaking)
+    return SPEAKER
+
+
+def get_listener():
+    global LISTENER
+    if LISTENER is None:
+        with _SUBSYS_LOCK:
+            if LISTENER is None:
+                from control.os_actions import get_system_audio_peak
+                from voice.listener import DiabloListener
+                sp = get_speaker()
+                ag = get_agent()
+                LISTENER = DiabloListener(
+                    on_heard=_dispatch_command,
+                    is_speaking_fn=lambda: sp.is_speaking,
+                    on_barge_in=lambda: interrupt_current_work("DIABLO: Listening..."),
+                    is_busy_fn=lambda: ag.is_running,
+                    get_spoken_text_fn=lambda: sp.get_recent_spoken_text(),
+                    get_media_peak_fn=get_system_audio_peak,
+                )
+    return LISTENER
+
+
+def _warm_subsystems():
+    """Pre-warms heavy modules cleanly AFTER the desktop UI window is already visible."""
+    threading.Thread(target=get_speaker, daemon=True).start()
+    threading.Thread(target=get_agent, daemon=True).start()
+    threading.Thread(target=get_cursor, daemon=True).start()
 
 
 def get_local_ip() -> str:
@@ -72,6 +126,7 @@ def get_local_ip() -> str:
 def generate_qr_data_url(text: str) -> str:
     """Generates a crisp offline PNG QR code data URL with zero external web requests."""
     try:
+        import qrcode
         qr = qrcode.QRCode(
             version=None,
             error_correction=qrcode.constants.ERROR_CORRECT_M,
@@ -116,8 +171,6 @@ def _ui_set_subtitle(msg: str):
     _eval_js_safe(f"if(window.diabloUI && window.diabloUI.setSubtitle) window.diabloUI.setSubtitle({safe_msg});")
 
 
-SPEAKER = DiabloSpeaker(on_speaking_change=_ui_set_speaking)
-
 TASK_LOCK = threading.Lock()
 TASK_SEQ = 0
 CURRENT_CANCEL_EVENT = threading.Event()
@@ -132,8 +185,10 @@ def interrupt_current_work(reason: str = ""):
     with TASK_LOCK:
         TASK_SEQ += 1
         CURRENT_CANCEL_EVENT.set()
-    AGENT.cancel_current()
-    SPEAKER.stop_now()
+    if AGENT is not None:
+        AGENT.cancel_current()
+    if SPEAKER is not None:
+        SPEAKER.stop_now()
     if reason:
         _ui_set_subtitle(reason)
 
@@ -149,8 +204,10 @@ def _dispatch_command(text: str):
         ev = threading.Event()
         CURRENT_CANCEL_EVENT = ev
         my_seq = TASK_SEQ
-    AGENT.cancel_current()
-    SPEAKER.stop_now()
+    if AGENT is not None:
+        AGENT.cancel_current()
+    if SPEAKER is not None:
+        SPEAKER.stop_now()
     threading.Thread(target=_run_agent_task, args=(clean, my_seq, ev), daemon=True).start()
 
 
@@ -158,6 +215,9 @@ def _run_agent_task(text: str, seq: int | None = None, cancel_event: threading.E
     clean_text = (text or "").strip()
     if not clean_text:
         return ""
+
+    ag = get_agent()
+    sp = get_speaker()
 
     if seq is None or cancel_event is None:
         with TASK_LOCK:
@@ -167,15 +227,15 @@ def _run_agent_task(text: str, seq: int | None = None, cancel_event: threading.E
             cancel_event = threading.Event()
             CURRENT_CANCEL_EVENT = cancel_event
             seq = TASK_SEQ
-        AGENT.cancel_current()
-        SPEAKER.stop_now()
+        ag.cancel_current()
+        sp.stop_now()
 
     norm = clean_text.lower().strip(" .!?")
     if norm in STOP_ONLY_WORDS:
         hin = any(w in norm for w in ("ruko", "band", "bas", "chup", "ruk"))
         ack = "Ruk gaya." if hin else "Stopped."
         _ui_set_subtitle(f"DIABLO: {ack}")
-        SPEAKER.speak(ack)
+        sp.speak(ack)
         return ack
 
     _ui_set_subtitle(f"YOU: {clean_text}  •  Thinking...")
@@ -184,7 +244,7 @@ def _run_agent_task(text: str, seq: int | None = None, cancel_event: threading.E
             if not cancel_event.is_set() and seq == TASK_SEQ:
                 _ui_set_subtitle(msg)
 
-        reply = AGENT.run(clean_text, status_callback=_step_cb, cancel_event=cancel_event)
+        reply = ag.run(clean_text, status_callback=_step_cb, cancel_event=cancel_event)
         if cancel_event.is_set() or seq != TASK_SEQ or reply == "Interrupted.":
             return "Interrupted."
 
@@ -201,7 +261,7 @@ def _run_agent_task(text: str, seq: int | None = None, cancel_event: threading.E
             low_rep in {"scrolled.", "scrolled", "scrolled down.", "scrolled up.", "done.", "ho gaya.", "clicked.", "waited.", "muted."}
         )
         if not is_silent:
-            SPEAKER.speak(reply)
+            sp.speak(reply)
         return reply
     except Exception as e:
         if cancel_event.is_set() or seq != TASK_SEQ:
@@ -209,17 +269,8 @@ def _run_agent_task(text: str, seq: int | None = None, cancel_event: threading.E
         err = f"AI Error: {e}"
         print(f"[AGENT ERROR] {e}")
         _ui_set_subtitle(err)
-        SPEAKER.speak("I encountered an issue processing that command.")
+        sp.speak("I encountered an issue processing that command.")
         return err
-
-
-LISTENER = DiabloListener(
-    on_heard=_dispatch_command,
-    is_speaking_fn=lambda: SPEAKER.is_speaking,
-    on_barge_in=lambda: interrupt_current_work("DIABLO: Listening..."),
-    is_busy_fn=lambda: AGENT.is_running,
-    get_spoken_text_fn=lambda: SPEAKER.get_recent_spoken_text(),
-)
 
 
 def verify_api_key(provider: str, api_key: str) -> tuple[bool, str]:
@@ -363,7 +414,7 @@ class DiabloAPI:
             except Exception:
                 pass
 
-        AGENT.memory.set_user_name(username)
+        get_agent().memory.set_user_name(username)
         return {"ok": True, "message": "All engines verified and unlocked."}
 
     def toggle_autostart(self, enable: bool) -> dict:
@@ -375,30 +426,33 @@ class DiabloAPI:
 
     def greet_user(self, username: str):
         name = (username or "Boss").strip()
-        AGENT.memory.set_user_name(name)
+        get_agent().memory.set_user_name(name)
         msg = f"Welcome back, {name}. Diablo is online and ready."
         _ui_set_subtitle(msg)
-        SPEAKER.speak(msg)
+        get_speaker().speak(msg)
 
     def toggle_mic_voice(self, enable: bool) -> dict:
+        lst = get_listener()
         if enable:
-            LISTENER.start()
+            lst.start()
             return {"active": True}
-        LISTENER.stop()
+        lst.stop()
         return {"active": False}
 
     def toggle_cursor(self, enable: bool) -> dict:
+        cur = get_cursor()
         if enable:
-            ok, err = CURSOR_CTRL.start(mode="cursor")
+            ok, err = cur.start(mode="cursor")
             return {"active": ok, "error": err}
-        CURSOR_CTRL.stop_mode("cursor")
+        cur.stop_mode("cursor")
         return {"active": False, "error": ""}
 
     def toggle_hand_cam(self, enable: bool) -> dict:
+        cur = get_cursor()
         if enable:
-            ok, err = CURSOR_CTRL.start(mode="sword")
+            ok, err = cur.start(mode="sword")
             return {"active": ok, "error": err}
-        CURSOR_CTRL.stop_mode("sword")
+        cur.stop_mode("sword")
         return {"active": False, "error": ""}
 
     def get_remote_info(self) -> dict:
@@ -415,6 +469,16 @@ class DiabloAPI:
         print(f"[COMMAND] {text}")
         _dispatch_command(text)
         return "Thinking..."
+
+    def open_external_url(self, url: str) -> dict:
+        clean = (url or "").strip()
+        if not clean.startswith(("http://", "https://")):
+            return {"ok": False, "error": "Invalid URL."}
+        try:
+            webbrowser.open(clean)
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
 
     def open_api_guide(self, external: bool = False) -> dict:
         pdf_path = _get_guide_pdf_path()
@@ -447,8 +511,10 @@ class DiabloAPI:
     def terminate_app(self):
         print("[SYSTEM] Terminating Diablo AI...")
         interrupt_current_work()
-        LISTENER.stop()
-        CURSOR_CTRL.stop()
+        if LISTENER is not None:
+            LISTENER.stop()
+        if CURSOR_CTRL is not None:
+            CURSOR_CTRL.stop()
         os._exit(0)
 
 
@@ -507,7 +573,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
         elif path == "/api/remote_info":
             self._send_json(api_instance.get_remote_info())
         elif path == "/api/hands":
-            self._send_json(CURSOR_CTRL.latest_hands_state)
+            cur = get_cursor()
+            self._send_json(cur.latest_hands_state)
         elif path == "/api/status":
             self._send_json({"status": LAST_HUD_STATUS})
         elif path == "/api/guide.pdf":
@@ -527,6 +594,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.end_headers()
         elif path == "/cursor_feed":
+            cur = get_cursor()
             self.send_response(200)
             self._send_cors()
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
@@ -536,8 +604,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
             self.end_headers()
             try:
                 wait_start = time.time()
-                while CURSOR_CTRL.running or (time.time() - wait_start < 1.5 and CURSOR_CTRL.latest_jpeg is None):
-                    jpeg = CURSOR_CTRL.latest_jpeg
+                while cur.running or (time.time() - wait_start < 1.5 and cur.latest_jpeg is None):
+                    jpeg = cur.latest_jpeg
                     if jpeg:
                         header = (
                             b"--frame\r\n"
@@ -595,7 +663,9 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 user32.mouse_event(0x0800, 0, 0, amt, 0)
                 result = f"Scrolled {amt}."
             else:
-                sw, sh = pyautogui.size()
+                from control.os_actions import execute_action
+                sw = user32.GetSystemMetrics(0)
+                sh = user32.GetSystemMetrics(1)
                 result = execute_action(data, sw, sh)
             _ui_set_subtitle(f"REMOTE: {result}")
             self._send_json({"result": result})
@@ -636,7 +706,29 @@ def main():
         background_color="#000000",
         resizable=True,
     )
-    webview.start(http_server=True)
+
+    # Prevent clicking external API/PDF links from ever trapping the main Diablo WebView window
+    def _guard_external_navigation():
+        try:
+            cur_url = str(MAIN_WINDOW.get_current_url() or "")
+        except Exception:
+            return
+        if cur_url.startswith(("http://", "https://")) and not cur_url.startswith(("http://127.0.0.1", "http://localhost")):
+            try:
+                webbrowser.open(cur_url)
+            except Exception:
+                pass
+            try:
+                MAIN_WINDOW.load_url(ui_path)
+            except Exception:
+                pass
+
+    try:
+        MAIN_WINDOW.events.loaded += _guard_external_navigation
+    except Exception:
+        pass
+
+    webview.start(func=_warm_subsystems, http_server=True)
 
 
 if __name__ == "__main__":

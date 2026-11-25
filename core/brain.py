@@ -296,16 +296,17 @@ class DiabloBrain:
             else "ENGLISH (Reply 100% in pure natural English ONLY — ZERO Hindi words!)"
         )
 
+        attach_image = needs_screen_image(user_request, step_log)
+        vision_tag = "[LIVE SCREENSHOT ATTACHED]" if (attach_image and screenshot_bytes) else "[TEXT TELEMETRY ONLY]"
+
         prompt_text = (
             f"=== MEMORY ===\n{memory_context}\n\n"
             f"=== LIVE PC TELEMETRY ===\n{system_snapshot or 'None'}\n\n"
-            f"=== ACTIONS TAKEN ===\n{step_log or 'None yet (Step 1)'}\n\n"
-            f"=== USER COMMAND ===\n{user_request}\n\n"
+            f"=== ACTIONS ALREADY EXECUTED ===\n{step_log or 'None yet (Step 1)'}\n\n"
+            f"=== USER COMMAND ({vision_tag}) ===\n{user_request}\n\n"
             f"[STRICT LANGUAGE LOCK]: {lang_rule}\n"
-            "Decide the next accurate action or natural reply. Output ONE valid JSON object."
+            "Verify what steps have ALREADY succeeded above before planning ONLY the remaining step(s). Output ONE valid JSON object."
         )
-
-        attach_image = needs_screen_image(user_request, step_log)
         text_fallback_prompt = prompt_text + (
             "\n\n[VISION NOTICE]: Live screenshot is unavailable in text mode — NEVER guess click(x, y) coordinates! Use focus_window, open_url, hotkeys, volume/media tools, or run_powershell."
             if attach_image else ""
