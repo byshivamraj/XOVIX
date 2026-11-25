@@ -7,10 +7,13 @@ An elite, fully autonomous Windows AI assistant powered by **Google Gemini + Gro
 ## Key Capabilities
 
 - **Zero Prefix Commands & Full Autonomy**: Speak or type naturally in English or Hindi/Hinglish.
+- **Real-Time Voice Barge-In & Instant Interruption**: Speaking at any time immediately stops active speech and cancels ongoing multi-step tasks so Diablo listens cleanly to your newest command.
 - **Triple AI Engine with Smart Failover**:
-  - **Google Gemini (`gemini-3.5-flash-lite`)**: Live screen vision & multi-step OS automation.
-  - **Groq LPU (`qwen/qwen3.8-27b`, `gpt-oss-120b`, `gpt-oss-20b`)**: Sub-second chat, utility control, uncensored/18+ support, and automatic rate-limit failover.
+  - **Google Gemini (`gemini-3.5-flash-lite`, `gemini-2.5-flash`, `gemini-3.5-flash`)**: Live screen vision, coordinate clicking & verified multi-step OS automation.
+  - **Groq LPU (`qwen/qwen3.8-27b`, `gpt-oss-120b`, `gpt-oss-20b`)**: Sub-second chat, utility control, uncensored/18+ support, and fast failover.
   - **DeepSeek**: Reasoning fallback.
+- **Built-In Login API Setup Guide (PDF)**: Click **PDF GUIDE** right on the Login/Settings modal to read, open externally, or save `Diablo_AI_API_Key_Guide.pdf` covering how to generate Gemini, DeepSeek & Groq keys and critical key security precautions.
+- **Native Windows System Sound & Media Controls**: Set exact master volume (`0–100%`), adjust volume up/down, mute/unmute, open Sound Settings/Volume Mixer, adjust brightness, and trigger hardware media playback controls via Windows Core Audio APIs.
 - **PC App Inspection & Missing-App Logic**: Inspects installed Windows Store/UWP, Start Menu, and registry apps before launching—telling you when an app (e.g. Spotify) isn't installed and offering browser Web or Store/download choices logically.
 - **Native 3D Sword Hand Controls (`CAM: ON`)**:
   - **1 Hand Open**: 3D swords copy your exact hand & finger skeleton (`HAND MIMIC`).
@@ -41,11 +44,11 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-To compile the single standalone executable with bundled MediaPipe models, CA certs, and QR assets:
+To compile the single standalone executable with bundled UI/PDF guide, MediaPipe models, CA certs, Core Audio COM, and QR assets:
 
 ```powershell
 python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --onefile --windowed --add-data "ui;ui" --add-data "memory/data;memory/data" --collect-all mediapipe --collect-data certifi --hidden-import qrcode --hidden-import qrcode.image.pil --hidden-import win32gui --hidden-import win32con --name "DiabloAI" --distpath "." main.py
+python -m PyInstaller --noconfirm --onefile --windowed --add-data "ui;ui" --add-data "memory/data;memory/data" --collect-all mediapipe --collect-data certifi --hidden-import qrcode --hidden-import qrcode.image.pil --hidden-import comtypes --hidden-import win32gui --hidden-import win32con --hidden-import win32api --hidden-import win32com --hidden-import pyttsx3.drivers --hidden-import pyttsx3.drivers.sapi5 --name "DiabloAI" --distpath "." main.py
 ```
 
 ---

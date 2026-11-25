@@ -9,6 +9,14 @@
   const loginSubmitBtn = loginForm.querySelector('button[type="submit"]');
   const btnLoginCancel = document.getElementById("btn-login-cancel");
 
+  const btnOpenGuide = document.getElementById("btn-open-guide");
+  const pdfOverlay = document.getElementById("pdf-overlay");
+  const pdfFrame = document.getElementById("pdf-frame");
+  const btnPdfExternal = document.getElementById("btn-pdf-external");
+  const btnPdfDownload = document.getElementById("btn-pdf-download");
+  const btnClosePdf = document.getElementById("btn-close-pdf");
+  const pdfStatusNote = document.getElementById("pdf-status-note");
+
   const phoneOverlay = document.getElementById("phone-overlay");
   const remoteQrImg = document.getElementById("remote-qr-img");
   const remoteUrlText = document.getElementById("remote-url-text");
@@ -187,6 +195,55 @@
   btnLoginCancel.addEventListener("click", () => {
     if (isAuthenticated) loginOverlay.classList.add("hidden");
   });
+
+  if (btnOpenGuide && pdfOverlay) {
+    btnOpenGuide.addEventListener("click", async () => {
+      let pdfUrl = "http://127.0.0.1:8765/api/guide.pdf#toolbar=1&view=FitH";
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.open_api_guide) {
+        try {
+          const res = await window.pywebview.api.open_api_guide(false);
+          if (res && res.url) pdfUrl = `${res.url}#toolbar=1&view=FitH`;
+        } catch (e) {}
+      }
+      if (pdfFrame) pdfFrame.src = pdfUrl;
+      if (pdfStatusNote) pdfStatusNote.textContent = "Keep all 3 API keys private — never share or upload them anywhere.";
+      pdfOverlay.classList.remove("hidden");
+    });
+  }
+
+  if (btnPdfExternal) {
+    btnPdfExternal.addEventListener("click", async () => {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.open_api_guide) {
+        const res = await window.pywebview.api.open_api_guide(true);
+        if (pdfStatusNote) {
+          pdfStatusNote.textContent = (res && res.ok)
+            ? "Opened API Guide PDF in your system PDF viewer / browser."
+            : (res && res.error) || "Could not open external viewer.";
+        }
+      } else {
+        window.open("http://127.0.0.1:8765/api/guide.pdf", "_blank");
+      }
+    });
+  }
+
+  if (btnPdfDownload) {
+    btnPdfDownload.addEventListener("click", async () => {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.download_api_guide) {
+        const res = await window.pywebview.api.download_api_guide();
+        if (pdfStatusNote) {
+          pdfStatusNote.textContent = (res && res.ok)
+            ? `Saved PDF to: ${res.path}`
+            : (res && res.error) || "Could not save PDF.";
+        }
+      }
+    });
+  }
+
+  if (btnClosePdf && pdfOverlay) {
+    btnClosePdf.addEventListener("click", () => {
+      pdfOverlay.classList.add("hidden");
+    });
+  }
 
   // --- 2. OFFLINE QR PHONE REMOTE MODAL ---
   if (btnPhone) {

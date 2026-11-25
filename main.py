@@ -3,8 +3,10 @@ import ctypes
 import io
 import json
 import os
+import shutil
 import socket
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -116,29 +118,94 @@ def _ui_set_subtitle(msg: str):
 
 SPEAKER = DiabloSpeaker(on_speaking_change=_ui_set_speaking)
 
+TASK_LOCK = threading.Lock()
+TASK_SEQ = 0
+CURRENT_CANCEL_EVENT = threading.Event()
+STOP_ONLY_WORDS = {
+    "stop", "wait", "cancel", "ruko", "band karo", "bas", "chup",
+    "stop it", "stop working", "chup raho", "ruk jao", "abort",
+}
 
-def _run_agent_task(text: str):
+
+def interrupt_current_work(reason: str = ""):
+    global TASK_SEQ
+    with TASK_LOCK:
+        TASK_SEQ += 1
+        CURRENT_CANCEL_EVENT.set()
+    AGENT.cancel_current()
+    SPEAKER.stop_now()
+    if reason:
+        _ui_set_subtitle(reason)
+
+
+def _dispatch_command(text: str):
+    clean = (text or "").strip()
+    if not clean:
+        return
+    with TASK_LOCK:
+        global TASK_SEQ, CURRENT_CANCEL_EVENT
+        TASK_SEQ += 1
+        CURRENT_CANCEL_EVENT.set()
+        ev = threading.Event()
+        CURRENT_CANCEL_EVENT = ev
+        my_seq = TASK_SEQ
+    AGENT.cancel_current()
+    SPEAKER.stop_now()
+    threading.Thread(target=_run_agent_task, args=(clean, my_seq, ev), daemon=True).start()
+
+
+def _run_agent_task(text: str, seq: int | None = None, cancel_event: threading.Event | None = None):
     clean_text = (text or "").strip()
     if not clean_text:
         return ""
+
+    if seq is None or cancel_event is None:
+        with TASK_LOCK:
+            global TASK_SEQ, CURRENT_CANCEL_EVENT
+            TASK_SEQ += 1
+            CURRENT_CANCEL_EVENT.set()
+            cancel_event = threading.Event()
+            CURRENT_CANCEL_EVENT = cancel_event
+            seq = TASK_SEQ
+        AGENT.cancel_current()
+        SPEAKER.stop_now()
+
+    norm = clean_text.lower().strip(" .!?")
+    if norm in STOP_ONLY_WORDS:
+        hin = any(w in norm for w in ("ruko", "band", "bas", "chup", "ruk"))
+        ack = "Ruk gaya." if hin else "Stopped."
+        _ui_set_subtitle(f"DIABLO: {ack}")
+        SPEAKER.speak(ack)
+        return ack
+
     _ui_set_subtitle(f"YOU: {clean_text}  •  Thinking...")
     try:
-        reply = AGENT.run(clean_text, status_callback=_ui_set_subtitle)
+        def _step_cb(msg: str):
+            if not cancel_event.is_set() and seq == TASK_SEQ:
+                _ui_set_subtitle(msg)
+
+        reply = AGENT.run(clean_text, status_callback=_step_cb, cancel_event=cancel_event)
+        if cancel_event.is_set() or seq != TASK_SEQ or reply == "Interrupted.":
+            return "Interrupted."
+
         _ui_set_subtitle(f"DIABLO: {reply}")
 
         silent_triggers = (
             "scroll", "page down", "page up", "niche", "upar",
-            "move cursor", "wait", "hold", "click", "dabao", "close tab"
+            "move cursor", "wait", "hold", "click", "dabao", "close tab",
+            "mute", "unmute", "volume up", "volume down"
         )
         low_cmd = clean_text.lower().strip()
         low_rep = reply.lower().strip()
         is_silent = any(t in low_cmd for t in silent_triggers) or (
-            low_rep in {"scrolled.", "scrolled", "scrolled down.", "scrolled up.", "done.", "ho gaya.", "clicked.", "waited."}
+            low_rep in {"scrolled.", "scrolled", "scrolled down.", "scrolled up.", "done.", "ho gaya.", "clicked.", "waited.", "muted."}
         )
         if not is_silent:
             SPEAKER.speak(reply)
         return reply
     except Exception as e:
+        if cancel_event.is_set() or seq != TASK_SEQ:
+            return "Interrupted."
         err = f"AI Error: {e}"
         print(f"[AGENT ERROR] {e}")
         _ui_set_subtitle(err)
@@ -147,8 +214,11 @@ def _run_agent_task(text: str):
 
 
 LISTENER = DiabloListener(
-    on_heard=lambda txt: threading.Thread(target=_run_agent_task, args=(txt,), daemon=True).start(),
+    on_heard=_dispatch_command,
     is_speaking_fn=lambda: SPEAKER.is_speaking,
+    on_barge_in=lambda: interrupt_current_work("DIABLO: Listening..."),
+    is_busy_fn=lambda: AGENT.is_running,
+    get_spoken_text_fn=lambda: SPEAKER.get_recent_spoken_text(),
 )
 
 
@@ -343,14 +413,51 @@ class DiabloAPI:
 
     def handle_command(self, text: str) -> str:
         print(f"[COMMAND] {text}")
-        threading.Thread(target=_run_agent_task, args=(text,), daemon=True).start()
+        _dispatch_command(text)
         return "Thinking..."
+
+    def open_api_guide(self, external: bool = False) -> dict:
+        pdf_path = _get_guide_pdf_path()
+        if not pdf_path:
+            return {"ok": False, "error": "Guide PDF not found."}
+        if external:
+            try:
+                tmp_dst = os.path.join(tempfile.gettempdir(), "Diablo_AI_API_Key_Guide.pdf")
+                shutil.copyfile(pdf_path, tmp_dst)
+                os.startfile(tmp_dst)
+            except Exception as e:
+                return {"ok": False, "error": str(e)}
+        return {"ok": True, "url": f"http://127.0.0.1:{REMOTE_PORT}/api/guide.pdf"}
+
+    def download_api_guide(self) -> dict:
+        pdf_path = _get_guide_pdf_path()
+        if not pdf_path:
+            return {"ok": False, "error": "Guide PDF not found."}
+        dl_dir = os.path.join(os.path.expanduser("~"), "Downloads")
+        if not os.path.exists(dl_dir):
+            dl_dir = os.path.join(os.path.expanduser("~"), "Desktop")
+        os.makedirs(dl_dir, exist_ok=True)
+        dst = os.path.join(dl_dir, "Diablo_AI_API_Key_Guide.pdf")
+        try:
+            shutil.copyfile(pdf_path, dst)
+            return {"ok": True, "path": dst}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
 
     def terminate_app(self):
         print("[SYSTEM] Terminating Diablo AI...")
+        interrupt_current_work()
         LISTENER.stop()
         CURSOR_CTRL.stop()
         os._exit(0)
+
+
+def _get_guide_pdf_path() -> str:
+    for root in (get_app_dir(), get_bundle_dir()):
+        cand = os.path.join(root, "ui", "assets", "Diablo_AI_API_Key_Guide.pdf")
+        if os.path.exists(cand):
+            return cand
+    return ""
 
 
 api_instance = DiabloAPI()
@@ -403,6 +510,22 @@ class RemoteHandler(BaseHTTPRequestHandler):
             self._send_json(CURSOR_CTRL.latest_hands_state)
         elif path == "/api/status":
             self._send_json({"status": LAST_HUD_STATUS})
+        elif path == "/api/guide.pdf":
+            pdf_path = _get_guide_pdf_path()
+            if pdf_path and os.path.exists(pdf_path):
+                with open(pdf_path, "rb") as f:
+                    body = f.read()
+                self.send_response(200)
+                self._send_cors()
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Disposition", 'inline; filename="Diablo_AI_API_Key_Guide.pdf"')
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(404)
+                self.end_headers()
         elif path == "/cursor_feed":
             self.send_response(200)
             self._send_cors()

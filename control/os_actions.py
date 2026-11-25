@@ -19,8 +19,152 @@ except Exception:
     win32gui = None
     win32con = None
 
+try:
+    from ctypes import POINTER, cast
+    import comtypes
+    from comtypes import CLSCTX_ALL, COMMETHOD, GUID, IUnknown
+except Exception:
+    comtypes = None
+
 pyautogui.FAILSAFE = False
 pyautogui.PAUSE = 0.02
+
+VK_VOLUME_MUTE = 0xAD
+VK_VOLUME_DOWN = 0xAE
+VK_VOLUME_UP = 0xAF
+VK_MEDIA_NEXT_TRACK = 0xB0
+VK_MEDIA_PREV_TRACK = 0xB1
+VK_MEDIA_STOP = 0xB2
+VK_MEDIA_PLAY_PAUSE = 0xB3
+
+
+def _tap_vk(vk_code: int, times: int = 1):
+    for _ in range(max(1, int(times))):
+        ctypes.windll.user32.keybd_event(vk_code, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(vk_code, 0, 2, 0)
+        time.sleep(0.02)
+
+
+def _get_endpoint_volume():
+    """Returns Windows Core Audio IAudioEndpointVolume pointer cleanly without extra deps."""
+    if comtypes is None:
+        return None
+    try:
+        comtypes.CoInitialize()
+    except Exception:
+        pass
+
+    clsid_enum = GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
+    iid_enum = GUID("{A95664D2-9614-4F35-A746-DE8DB63617E6}")
+    iid_dev = GUID("{D666063F-1587-4E43-81F1-B948E807363F}")
+    iid_vol = GUID("{5CDF2C82-841E-4546-9722-0CF74078229A}")
+
+    class IAudioEndpointVolume(IUnknown):
+        _iid_ = iid_vol
+        _methods_ = [
+            COMMETHOD([], ctypes.HRESULT, "RegisterControlChangeNotify", (["in"], ctypes.c_void_p, "pNotify")),
+            COMMETHOD([], ctypes.HRESULT, "UnregisterControlChangeNotify", (["in"], ctypes.c_void_p, "pNotify")),
+            COMMETHOD([], ctypes.HRESULT, "GetChannelCount", (["out"], POINTER(ctypes.c_uint), "pnChannelCount")),
+            COMMETHOD([], ctypes.HRESULT, "SetMasterVolumeLevel", (["in"], ctypes.c_float, "fLevelDB"), (["in"], POINTER(GUID), "pguidEventContext")),
+            COMMETHOD([], ctypes.HRESULT, "SetMasterVolumeLevelScalar", (["in"], ctypes.c_float, "fLevel"), (["in"], POINTER(GUID), "pguidEventContext")),
+            COMMETHOD([], ctypes.HRESULT, "GetMasterVolumeLevel", (["out"], POINTER(ctypes.c_float), "pfLevelDB")),
+            COMMETHOD([], ctypes.HRESULT, "GetMasterVolumeLevelScalar", (["out"], POINTER(ctypes.c_float), "pfLevel")),
+            COMMETHOD([], ctypes.HRESULT, "SetChannelVolumeLevel", (["in"], ctypes.c_uint, "nChannel"), (["in"], ctypes.c_float, "fLevelDB"), (["in"], POINTER(GUID), "pguidEventContext")),
+            COMMETHOD([], ctypes.HRESULT, "SetChannelVolumeLevelScalar", (["in"], ctypes.c_uint, "nChannel"), (["in"], ctypes.c_float, "fLevel"), (["in"], POINTER(GUID), "pguidEventContext")),
+            COMMETHOD([], ctypes.HRESULT, "GetChannelVolumeLevel", (["in"], ctypes.c_uint, "nChannel"), (["out"], POINTER(ctypes.c_float), "pfLevelDB")),
+            COMMETHOD([], ctypes.HRESULT, "GetChannelVolumeLevelScalar", (["in"], ctypes.c_uint, "nChannel"), (["out"], POINTER(ctypes.c_float), "pfLevel")),
+            COMMETHOD([], ctypes.HRESULT, "SetMute", (["in"], ctypes.c_int, "bMute"), (["in"], POINTER(GUID), "pguidEventContext")),
+            COMMETHOD([], ctypes.HRESULT, "GetMute", (["out"], POINTER(ctypes.c_int), "pbMute")),
+        ]
+
+    class IMMDevice(IUnknown):
+        _iid_ = iid_dev
+        _methods_ = [
+            COMMETHOD([], ctypes.HRESULT, "Activate", (["in"], POINTER(GUID), "iid"), (["in"], ctypes.c_uint32, "dwClsCtx"), (["in"], ctypes.c_void_p, "pActivationParams"), (["out"], POINTER(ctypes.c_void_p), "ppInterface")),
+        ]
+
+    class IMMDeviceEnumerator(IUnknown):
+        _iid_ = iid_enum
+        _methods_ = [
+            COMMETHOD([], ctypes.HRESULT, "EnumAudioEndpoints", (["in"], ctypes.c_int, "dataFlow"), (["in"], ctypes.c_uint32, "dwStateMask"), (["out"], POINTER(ctypes.c_void_p), "ppDevices")),
+            COMMETHOD([], ctypes.HRESULT, "GetDefaultAudioEndpoint", (["in"], ctypes.c_int, "dataFlow"), (["in"], ctypes.c_int, "role"), (["out"], POINTER(POINTER(IMMDevice)), "ppEndpoint")),
+        ]
+
+    try:
+        enum = comtypes.CoCreateInstance(clsid_enum, IMMDeviceEnumerator, comtypes.CLSCTX_INPROC_SERVER)
+        dev = enum.GetDefaultAudioEndpoint(0, 1)  # eRender=0, eMultimedia=1
+        ptr = dev.Activate(ctypes.byref(iid_vol), CLSCTX_ALL, None)
+        return cast(ptr, POINTER(IAudioEndpointVolume))
+    except Exception:
+        return None
+
+
+def get_audio_status() -> dict:
+    vol = _get_endpoint_volume()
+    if vol is not None:
+        try:
+            lvl = int(round(vol.GetMasterVolumeLevelScalar() * 100))
+            muted = bool(vol.GetMute())
+            return {"ok": True, "volume": max(0, min(100, lvl)), "muted": muted}
+        except Exception:
+            pass
+    return {"ok": False, "volume": None, "muted": None}
+
+
+def set_system_volume(level: int) -> str:
+    target = max(0, min(100, int(round(float(level)))))
+    vol = _get_endpoint_volume()
+    if vol is not None:
+        try:
+            if target > 0 and vol.GetMute():
+                vol.SetMute(0, None)
+            vol.SetMasterVolumeLevelScalar(target / 100.0, None)
+            actual = int(round(vol.GetMasterVolumeLevelScalar() * 100))
+            muted = bool(vol.GetMute())
+            return f"System volume set to {actual}% (muted={muted})."
+        except Exception as e:
+            print(f"[AUDIO WARN] Set volume error: {e}")
+
+    # Fallback via hardware step keys (approximate from 0)
+    _tap_vk(VK_VOLUME_DOWN, times=50)
+    if target > 0:
+        _tap_vk(VK_VOLUME_UP, times=max(1, target // 2))
+    return f"Adjusted system volume toward {target}% via audio keys."
+
+
+def change_system_volume(delta: int) -> str:
+    vol = _get_endpoint_volume()
+    if vol is not None:
+        try:
+            cur = int(round(vol.GetMasterVolumeLevelScalar() * 100))
+            new_lvl = max(0, min(100, cur + int(delta)))
+            if new_lvl > 0 and vol.GetMute():
+                vol.SetMute(0, None)
+            vol.SetMasterVolumeLevelScalar(new_lvl / 100.0, None)
+            actual = int(round(vol.GetMasterVolumeLevelScalar() * 100))
+            return f"System volume changed from {cur}% to {actual}%."
+        except Exception:
+            pass
+    steps = max(1, abs(int(delta)) // 2)
+    _tap_vk(VK_VOLUME_UP if delta >= 0 else VK_VOLUME_DOWN, times=steps)
+    return f"Adjusted system volume by {delta:+d}% via audio keys."
+
+
+def set_system_mute(mute_state: bool | None) -> str:
+    """mute_state=True (mute), False (unmute), None (toggle)."""
+    vol = _get_endpoint_volume()
+    if vol is not None:
+        try:
+            cur_mute = bool(vol.GetMute())
+            target = (not cur_mute) if mute_state is None else bool(mute_state)
+            vol.SetMute(1 if target else 0, None)
+            actual_mute = bool(vol.GetMute())
+            lvl = int(round(vol.GetMasterVolumeLevelScalar() * 100))
+            return f"System audio {'muted' if actual_mute else 'unmuted'} (volume={lvl}%)."
+        except Exception:
+            pass
+    _tap_vk(VK_VOLUME_MUTE, times=1)
+    return "Toggled system audio mute via media key."
 
 URI_SCHEMES = {
     "whatsapp": "whatsapp:",
@@ -159,31 +303,32 @@ def _find_start_menu_shortcut(app_name: str):
 
 
 def _match_start_app(target_low: str):
-    """Finds best installed Start App (preferring native desktop app over PWA Web wrappers)."""
+    """Finds best installed Start App (preferring exact/word-boundary desktop app over random partial matches)."""
     terms = APP_ALIASES.get(target_low, [target_low])
     apps = _get_start_apps()
     exact_desktop = []
-    partial_desktop = []
+    word_desktop = []
     web_wrappers = []
+
+    banned = ("uninstall", "setup", "installer", "updater", "readme", "manual", "documentation")
 
     for app in apps:
         name_low = app["name"].lower()
         appid_low = app["appid"].lower()
-        if any(t == name_low or f"{t} desktop" == name_low for t in terms):
-            if "web" in name_low or "_crx_" in appid_low:
-                web_wrappers.append(app)
-            else:
-                exact_desktop.append(app)
-        elif any(t in name_low for t in terms):
-            if "web" in name_low or "_crx_" in appid_low or "uninstall" in name_low:
-                web_wrappers.append(app)
-            else:
-                partial_desktop.append(app)
+        if any(b in name_low for b in banned):
+            continue
+        is_web = ("web" in name_low or "_crx_" in appid_low)
+
+        if any(t == name_low or f"{t} desktop" == name_low or f"{t} app" == name_low for t in terms):
+            (web_wrappers if is_web else exact_desktop).append(app)
+        elif any(re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", name_low) for t in terms):
+            (web_wrappers if is_web else word_desktop).append(app)
 
     if exact_desktop:
         return exact_desktop[0]
-    if partial_desktop:
-        return partial_desktop[0]
+    if word_desktop:
+        word_desktop.sort(key=lambda a: len(a["name"]))
+        return word_desktop[0]
     if web_wrappers:
         return web_wrappers[0]
     return None
@@ -297,10 +442,11 @@ def inspect_app_status(target: str) -> dict:
 
 
 def get_system_snapshot(user_request: str = "") -> str:
-    """Builds compact live PC telemetry (foreground window, open apps, missing/installed app checks)."""
+    """Builds compact live PC telemetry (foreground window, open apps, audio status, missing/installed app checks)."""
     fg = get_foreground_window_title() or "Desktop"
-    open_wins = [title[:40] for _, title in list_open_windows()[:6]]
+    open_wins = [title[:48] for _, title in list_open_windows()[:12]]
     apps = _get_start_apps()
+    audio = get_audio_status()
 
     # Check common chat & media apps concisely
     key_apps = []
@@ -310,7 +456,7 @@ def get_system_snapshot(user_request: str = "") -> str:
 
     req_low = (user_request or "").lower()
     mentioned = []
-    for cand in ("whatsapp", "telegram", "discord", "spotify", "instagram", "netflix", "zoom", "slack", "youtube", "chatgpt", "vlc", "steam", "teams"):
+    for cand in ("whatsapp", "telegram", "discord", "spotify", "instagram", "netflix", "zoom", "slack", "youtube", "chatgpt", "vlc", "steam", "teams", "chrome", "brave", "edge", "notepad", "calculator", "vscode"):
         if cand in req_low:
             st = inspect_app_status(cand)
             if not st["installed"]:
@@ -318,9 +464,11 @@ def get_system_snapshot(user_request: str = "") -> str:
             else:
                 mentioned.append(f"{cand}=INSTALLED(open={st['is_open']})")
 
+    audio_str = f"{audio['volume']}% (muted={audio['muted']})" if audio.get("ok") else "Unknown"
     lines = [
         f"FG_WIN: {fg}",
-        f"OPEN_WINS: {', '.join(open_wins) if open_wins else 'None'}",
+        f"OPEN_WINS: {' | '.join(open_wins) if open_wins else 'None'}",
+        f"AUDIO: {audio_str}",
         f"INSTALLED({len(apps)}): {', '.join(key_apps)}",
     ]
     if mentioned:
@@ -549,8 +697,69 @@ def execute_action(action: dict, screen_w: int, screen_h: int) -> str:
             url = f"https://www.google.com/search?q={urllib.parse.quote(url)}" if " " in url else f"https://{url}"
         if url:
             webbrowser.open(url)
-            time.sleep(1.2)
+            time.sleep(1.5)
             return f"Opened web URL: {url}."
+
+    if act in ("volume_set", "set_volume", "volume"):
+        raw_val = action.get("level", action.get("value", action.get("amount", 50)))
+        return set_system_volume(int(float(raw_val)))
+
+    if act in ("volume_up", "increase_volume"):
+        step_val = abs(int(float(action.get("step", action.get("amount", 10)))))
+        return change_system_volume(step_val)
+
+    if act in ("volume_down", "decrease_volume"):
+        step_val = abs(int(float(action.get("step", action.get("amount", 10)))))
+        return change_system_volume(-step_val)
+
+    if act in ("volume_get", "sound_status", "get_volume"):
+        st = get_audio_status()
+        if st.get("ok"):
+            return f"Current system volume is {st['volume']}% (muted={st['muted']})."
+        return "Unable to query audio status."
+
+    if act == "mute":
+        return set_system_mute(True)
+
+    if act == "unmute":
+        return set_system_mute(False)
+
+    if act in ("toggle_mute", "mute_toggle"):
+        return set_system_mute(None)
+
+    if act in ("media_control", "media"):
+        cmd = str(action.get("command") or action.get("target") or "play_pause").lower().strip()
+        vk_map = {
+            "play": VK_MEDIA_PLAY_PAUSE,
+            "pause": VK_MEDIA_PLAY_PAUSE,
+            "play_pause": VK_MEDIA_PLAY_PAUSE,
+            "toggle": VK_MEDIA_PLAY_PAUSE,
+            "next": VK_MEDIA_NEXT_TRACK,
+            "skip": VK_MEDIA_NEXT_TRACK,
+            "previous": VK_MEDIA_PREV_TRACK,
+            "prev": VK_MEDIA_PREV_TRACK,
+            "back": VK_MEDIA_PREV_TRACK,
+            "stop": VK_MEDIA_STOP,
+        }
+        vk = vk_map.get(cmd, VK_MEDIA_PLAY_PAUSE)
+        _tap_vk(vk, times=1)
+        return f"Executed media control: {cmd}."
+
+    if act in ("sound_settings", "audio_settings", "sound_mixer"):
+        tgt = str(action.get("target", "")).lower().strip()
+        if "mixer" in tgt or act == "sound_mixer":
+            subprocess.Popen(["sndvol.exe"])
+            return "Opened Windows Volume Mixer."
+        if "panel" in tgt or "device" in tgt or "control" in tgt:
+            subprocess.Popen(["control.exe", "mmsys.cpl"])
+            return "Opened Windows Sound Control Panel."
+        subprocess.Popen(["cmd", "/c", "start", "", "ms-settings:sound"], shell=True)
+        return "Opened Windows Sound Settings."
+
+    if act in ("brightness_set", "set_brightness"):
+        lvl = max(0, min(100, int(float(action.get("level", action.get("value", 70))))))
+        ps = f"(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods).WmiSetBrightness(1, {lvl})"
+        return run_powershell(ps)
 
     if act in ("install_app", "download_app"):
         target = str(action.get("target", "")).strip()

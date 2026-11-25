@@ -6,9 +6,12 @@ from dotenv import load_dotenv
 from core.paths import get_env_path
 from core.prompts import SYSTEM_PROMPT
 
-# Fastest active Gemini vision model (~1.7s) with instant cooldown failover to Groq (0.5s)
+# Primary Vision-capable Gemini Flash models with fast model-by-model failover
 DEFAULT_GEMINI_MODELS = [
     "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-3.5-flash",
 ]
 
 GROQ_MODELS = [
@@ -65,7 +68,7 @@ def needs_screen_image(user_request: str, step_log: str) -> bool:
 
 
 def needs_system_telemetry(user_request: str, step_log: str) -> bool:
-    """Attaches fast local OS state (active window, installed/missing apps) without network latency."""
+    """Attaches fast local OS state (active window, audio volume/mute, installed/missing apps) without network latency."""
     if step_log and step_log.strip():
         return True
     req = (user_request or "").lower()
@@ -76,7 +79,10 @@ def needs_system_telemetry(user_request: str, step_log: str) -> bool:
         "scroll", "press", "inspect", "check", "missing", "installed", "download",
         "install", "dekho", "dekh", "band", "chalao", "kholo", "khol", "likho",
         "daba", "dabao", "bhejo", "bhej", "send", "message", "msg", "chat", "play",
-        "sunao", "shutdown", "file", "save"
+        "sunao", "shutdown", "file", "save",
+        "volume", "sound", "audio", "mute", "unmute", "speaker", "headphone",
+        "mic", "brightness", "dim", "awaz", "aawaz", "kam", "zyada", "jyada",
+        "badhao", "ghatao", "chup", "pause", "resume", "next", "previous", "song", "gana"
     )
     return any(re.search(rf"\b{re.escape(w)}\b", req) for w in os_words)
 
@@ -100,7 +106,7 @@ def sanitize_bilingual_repetition(text: str) -> str:
 
 class DiabloBrain:
     def __init__(self):
-        self._gemini_cooldown_until = 0.0
+        self._gemini_cooldowns = {}
         self._groq_cooldowns = {}
 
     def _load_env(self):
@@ -155,9 +161,6 @@ class DiabloBrain:
         }
 
     def _call_gemini(self, prompt_text: str, screenshot_bytes: bytes, gemini_key: str, attach_image: bool) -> dict | None:
-        if time.time() < self._gemini_cooldown_until:
-            return None
-
         from google import genai
         from google.genai import types
 
@@ -165,7 +168,7 @@ class DiabloBrain:
             client = genai.Client(
                 api_key=gemini_key,
                 http_options=types.HttpOptions(
-                    client_args={"timeout": 6.0},
+                    client_args={"timeout": 9.0},
                     retry_options=types.HttpRetryOptions(attempts=1),
                 )
             )
@@ -174,7 +177,8 @@ class DiabloBrain:
             return None
 
         contents = []
-        if attach_image and screenshot_bytes and len(screenshot_bytes) > 100:
+        has_img = bool(attach_image and screenshot_bytes and len(screenshot_bytes) > 100)
+        if has_img:
             contents.append(types.Part.from_bytes(data=screenshot_bytes, mime_type="image/jpeg"))
         contents.append(prompt_text)
 
@@ -191,8 +195,10 @@ class DiabloBrain:
             types.SafetySetting(category="HARM_CATEGORY_DANGEROUS_CONTENT", threshold="BLOCK_ONLY_HIGH"),
         ]
 
-        transient_failures = 0
+        now = time.time()
         for model_name in models_to_try:
+            if now < self._gemini_cooldowns.get(model_name, 0.0):
+                continue
             try:
                 cfg = types.GenerateContentConfig(
                     system_instruction=SYSTEM_PROMPT,
@@ -206,17 +212,17 @@ class DiabloBrain:
                     config=cfg,
                 )
                 if response and response.text:
-                    self._gemini_cooldown_until = 0.0
-                    return self._parse_json(response.text)
+                    self._gemini_cooldowns[model_name] = 0.0
+                    res = self._parse_json(response.text)
+                    res["_vision_used"] = has_img
+                    return res
             except Exception as e:
                 err_msg = str(e)
-                print(f"[BRAIN] Gemini note ({model_name}): {err_msg[:80]}")
-                if any(code in err_msg for code in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "timed out")):
-                    transient_failures += 1
+                print(f"[BRAIN] Gemini note ({model_name}): {err_msg[:90]}")
+                if any(code in err_msg for code in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "timed out", "404", "NOT_FOUND")):
+                    self._gemini_cooldowns[model_name] = time.time() + (60.0 if ("404" in err_msg or "NOT_FOUND" in err_msg) else 25.0)
                 continue
 
-        if transient_failures >= len(models_to_try):
-            self._gemini_cooldown_until = time.time() + 45.0
         return None
 
     def _call_groq(self, prompt_text: str, groq_key: str) -> dict | None:
@@ -300,37 +306,45 @@ class DiabloBrain:
         )
 
         attach_image = needs_screen_image(user_request, step_log)
+        text_fallback_prompt = prompt_text + (
+            "\n\n[VISION NOTICE]: Live screenshot is unavailable in text mode — NEVER guess click(x, y) coordinates! Use focus_window, open_url, hotkeys, volume/media tools, or run_powershell."
+            if attach_image else ""
+        )
 
         # 1. Uncensored / 18+ -> Groq instant
         if groq_key and is_unrestricted_request(user_request):
-            res_groq = self._call_groq(prompt_text, groq_key)
+            res_groq = self._call_groq(text_fallback_prompt, groq_key)
             if res_groq:
+                res_groq["_vision_used"] = False
                 return res_groq
 
-        # 2. Fast Text / Step 1 App & Telemetry Decisions (~0.5s via Groq!)
+        # 2. Fast Text / Step 1 App, Sound & Telemetry Decisions (~0.5s via Groq!)
         if not attach_image and groq_key:
             res_groq = self._call_groq(prompt_text, groq_key)
             if res_groq:
+                res_groq["_vision_used"] = False
                 return res_groq
 
-        # 3. Multimodal Screen Vision (~1.7s via Gemini Vision)
+        # 3. Multimodal Screen Vision (~1.5s via Gemini Vision)
         if gemini_key:
             res = self._call_gemini(prompt_text, screenshot_bytes, gemini_key, attach_image)
             if res:
                 return res
 
-        # 4. Instant Failover -> Groq LPU + Live Telemetry
+        # 4. Failover -> Groq LPU + Live Telemetry (without blind click coordinates)
         if groq_key:
             print("[BRAIN] Rapid failover to Groq LPU engine...")
-            res_groq = self._call_groq(prompt_text, groq_key)
+            res_groq = self._call_groq(text_fallback_prompt, groq_key)
             if res_groq:
+                res_groq["_vision_used"] = False
                 return res_groq
 
         # 5. DeepSeek Fallback
         if deepseek_key:
             print("[BRAIN] Falling back to DeepSeek engine...")
-            res_ds = self._call_deepseek(prompt_text, deepseek_key)
+            res_ds = self._call_deepseek(text_fallback_prompt, deepseek_key)
             if res_ds:
+                res_ds["_vision_used"] = False
                 return res_ds
 
         return {

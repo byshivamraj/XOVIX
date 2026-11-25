@@ -47,13 +47,60 @@ class DiabloSpeaker:
         self.on_speaking_change = on_speaking_change
         self.queue = queue.Queue()
         self.is_speaking = False
+        self.speech_epoch = 0
+        self.current_spoken_text = ""
+        self.last_spoken_text = ""
+        self.speaking_ended_at = 0.0
+        self._lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._pyttsx_engine = None
         self.thread = threading.Thread(target=self._worker, daemon=True)
         self.thread.start()
+
+    def get_recent_spoken_text(self) -> tuple[str, float]:
+        with self._lock:
+            combined = f"{self.current_spoken_text} {self.last_spoken_text}".strip()
+            return combined, self.speaking_ended_at
+
+    def stop_now(self):
+        """Immediately stops current playback and drops queued utterances."""
+        with self._lock:
+            self.speech_epoch += 1
+            self._stop_event.set()
+            if self.current_spoken_text:
+                self.last_spoken_text = self.current_spoken_text
+                self.current_spoken_text = ""
+            self.is_speaking = False
+        while not self.queue.empty():
+            try:
+                self.queue.get_nowait()
+                self.queue.task_done()
+            except Exception:
+                break
+        try:
+            if pygame.mixer.get_init():
+                pygame.mixer.music.stop()
+                pygame.mixer.music.unload()
+        except Exception:
+            pass
+        try:
+            if self._pyttsx_engine is not None:
+                self._pyttsx_engine.stop()
+        except Exception:
+            pass
+        if self.on_speaking_change:
+            try:
+                self.on_speaking_change(False)
+            except Exception:
+                pass
 
     def speak(self, text: str):
         clean = (text or "").strip()
         if clean:
-            self.queue.put(clean)
+            with self._lock:
+                self._stop_event.clear()
+                epoch = self.speech_epoch
+            self.queue.put((epoch, clean))
 
     def _resolve_voice(self, text: str):
         env_file = get_env_path()
@@ -73,43 +120,65 @@ class DiabloSpeaker:
         comm = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch)
         await comm.save(out_path)
 
-    def _play_mp3(self, mp3_path: str):
+    def _play_mp3(self, mp3_path: str, expected_epoch: int):
+        if expected_epoch != self.speech_epoch or self._stop_event.is_set():
+            return
         pygame.mixer.init()
         pygame.mixer.music.load(mp3_path)
         pygame.mixer.music.play()
         while pygame.mixer.music.get_busy():
-            pygame.time.Clock().tick(25)
-        pygame.mixer.music.unload()
+            if expected_epoch != self.speech_epoch or self._stop_event.is_set():
+                pygame.mixer.music.stop()
+                break
+            pygame.time.Clock().tick(40)
+        try:
+            pygame.mixer.music.unload()
+        except Exception:
+            pass
 
-    def _fallback_speak_pyttsx3(self, text: str):
+    def _fallback_speak_pyttsx3(self, text: str, expected_epoch: int):
+        if expected_epoch != self.speech_epoch or self._stop_event.is_set():
+            return
         try:
             import pyttsx3
             engine = pyttsx3.init()
+            self._pyttsx_engine = engine
             engine.setProperty("rate", 170)
             engine.say(text)
             engine.runAndWait()
         except Exception as e:
             print(f"[VOICE FALLBACK ERROR] {e}")
+        finally:
+            self._pyttsx_engine = None
 
     def _worker(self):
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
 
         while True:
-            text = self.queue.get()
+            item = self.queue.get()
+            expected_epoch, text = item if isinstance(item, tuple) else (self.speech_epoch, str(item))
+            if expected_epoch != self.speech_epoch or self._stop_event.is_set():
+                self.queue.task_done()
+                continue
+
             tmp_file = os.path.join(tempfile.gettempdir(), f"diablo_voice_{os.getpid()}_{id(text)}.mp3")
             try:
-                self.is_speaking = True
+                with self._lock:
+                    self.is_speaking = True
+                    self.current_spoken_text = text
                 if self.on_speaking_change:
                     self.on_speaking_change(True)
 
                 voice, rate, pitch = self._resolve_voice(text)
                 try:
                     loop.run_until_complete(self._synthesize(text, voice, rate, pitch, tmp_file))
-                    self._play_mp3(tmp_file)
+                    if expected_epoch == self.speech_epoch and not self._stop_event.is_set():
+                        self._play_mp3(tmp_file, expected_epoch)
                 except Exception as net_err:
-                    print(f"[EDGE-TTS WARN] {net_err}, using system voice fallback...")
-                    self._fallback_speak_pyttsx3(text)
+                    if expected_epoch == self.speech_epoch and not self._stop_event.is_set():
+                        print(f"[EDGE-TTS WARN] {net_err}, using system voice fallback...")
+                        self._fallback_speak_pyttsx3(text, expected_epoch)
             except Exception as e:
                 print(f"[VOICE ERROR] {e}")
             finally:
@@ -118,7 +187,12 @@ class DiabloSpeaker:
                         os.remove(tmp_file)
                     except Exception:
                         pass
-                self.is_speaking = False
+                with self._lock:
+                    if self.current_spoken_text:
+                        self.last_spoken_text = self.current_spoken_text
+                        self.current_spoken_text = ""
+                    self.speaking_ended_at = os.times()[4] if False else __import__("time").time()
+                    self.is_speaking = False
                 if self.on_speaking_change:
                     self.on_speaking_change(False)
                 self.queue.task_done()

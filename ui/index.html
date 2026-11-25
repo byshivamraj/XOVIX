@@ -31,6 +31,16 @@
 
       <label for="login-groq-key">GROQ API KEY (OPTIONAL - ULTRA-FAST & 18+ UNCENSORED)</label>
       <input type="password" id="login-groq-key" placeholder="Enter Groq API key (gsk_...)..." autocomplete="off" />
+
+      <div class="guide-banner">
+        <div class="guide-banner-text">
+          <strong>NEED API KEYS?</strong>
+          <span>View step-by-step guide for Gemini, DeepSeek &amp; Groq + security rules.</span>
+        </div>
+        <button type="button" id="btn-open-guide" class="guide-btn">PDF GUIDE</button>
+      </div>
+      <p class="security-tip">&#9888; SECURITY PRECAUTION: Never share your API keys, screenshots, or <code>.env</code> with anyone.</p>
+
       <p id="login-error" class="modal-error"></p>
 
       <div class="modal-actions">
@@ -38,6 +48,25 @@
         <button type="button" id="btn-login-cancel" class="secondary-btn hidden">CANCEL</button>
       </div>
     </form>
+  </div>
+
+  <!-- API Key Setup Guide PDF Modal -->
+  <div id="pdf-overlay" class="modal-overlay hidden">
+    <div class="modal-card pdf-card">
+      <div class="pdf-header">
+        <div>
+          <h2>API KEY GUIDE <span>(PDF)</span></h2>
+          <p class="modal-sub" style="text-align:left;margin-bottom:0;">ALL 3 KEYS + NEVER SHARE SECURITY RULES</p>
+        </div>
+        <div class="pdf-header-actions">
+          <button type="button" id="btn-pdf-external" class="secondary-btn compact-btn">OPEN EXTERNAL</button>
+          <button type="button" id="btn-pdf-download" class="secondary-btn compact-btn">SAVE PDF</button>
+          <button type="button" id="btn-close-pdf" class="primary-btn compact-btn">CLOSE</button>
+        </div>
+      </div>
+      <iframe id="pdf-frame" class="pdf-frame" title="Diablo AI API Key Guide PDF"></iframe>
+      <p id="pdf-status-note" class="security-tip" style="margin:2px 0 0;">Keep all 3 API keys private — never share or upload them anywhere.</p>
+    </div>
   </div>
 
   <!-- Phone Remote Overlay -->
