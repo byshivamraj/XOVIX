@@ -49,7 +49,7 @@ To compile the single standalone executable with bundled UI/PDF guide, MediaPipe
 
 ```powershell
 python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --onefile --windowed --add-data "ui;ui" --add-data "memory/data;memory/data" --collect-all mediapipe --collect-data certifi --hidden-import qrcode --hidden-import qrcode.image.pil --hidden-import comtypes --hidden-import win32gui --hidden-import win32con --hidden-import win32api --hidden-import win32com --hidden-import pyttsx3.drivers --hidden-import pyttsx3.drivers.sapi5 --exclude-module jax --exclude-module jaxlib --exclude-module scipy --exclude-module torch --exclude-module tkinter --exclude-module pocketsphinx --name "DiabloAI" --distpath "." main.py
+python -m PyInstaller --noconfirm --onefile --windowed --add-data "ui;ui" --add-data "memory/data;memory/data" --collect-all mediapipe --collect-data certifi --hidden-import qrcode --hidden-import qrcode.image.pil --hidden-import comtypes --hidden-import win32gui --hidden-import win32con --hidden-import win32api --hidden-import win32com --hidden-import pyttsx3.drivers --hidden-import pyttsx3.drivers.sapi5 --name "DiabloAI" --distpath "." main.py
 ```
 
 ---

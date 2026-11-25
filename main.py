@@ -36,13 +36,16 @@ AGENT = None
 SPEAKER = None
 LISTENER = None
 LAST_HUD_STATUS = "Diablo AI connected and ready."
-_SUBSYS_LOCK = threading.RLock()
+_CURSOR_LOCK = threading.RLock()
+_AGENT_LOCK = threading.RLock()
+_SPEAKER_LOCK = threading.RLock()
+_LISTENER_LOCK = threading.RLock()
 
 
 def get_cursor():
     global CURSOR_CTRL
     if CURSOR_CTRL is None:
-        with _SUBSYS_LOCK:
+        with _CURSOR_LOCK:
             if CURSOR_CTRL is None:
                 from control.finger_cursor import FingerCursorController
                 CURSOR_CTRL = FingerCursorController()
@@ -52,7 +55,7 @@ def get_cursor():
 def get_agent():
     global AGENT
     if AGENT is None:
-        with _SUBSYS_LOCK:
+        with _AGENT_LOCK:
             if AGENT is None:
                 from core.agent_loop import DiabloAgent
                 AGENT = DiabloAgent(max_steps=8)
@@ -62,7 +65,7 @@ def get_agent():
 def get_speaker():
     global SPEAKER
     if SPEAKER is None:
-        with _SUBSYS_LOCK:
+        with _SPEAKER_LOCK:
             if SPEAKER is None:
                 from voice.speaker import DiabloSpeaker
                 SPEAKER = DiabloSpeaker(on_speaking_change=_ui_set_speaking)
@@ -72,7 +75,7 @@ def get_speaker():
 def get_listener():
     global LISTENER
     if LISTENER is None:
-        with _SUBSYS_LOCK:
+        with _LISTENER_LOCK:
             if LISTENER is None:
                 from control.os_actions import get_system_audio_peak
                 from voice.listener import DiabloListener
@@ -432,28 +435,37 @@ class DiabloAPI:
         get_speaker().speak(msg)
 
     def toggle_mic_voice(self, enable: bool) -> dict:
-        lst = get_listener()
-        if enable:
-            lst.start()
-            return {"active": True}
-        lst.stop()
-        return {"active": False}
+        try:
+            lst = get_listener()
+            if enable:
+                lst.start()
+                return {"active": True, "error": ""}
+            lst.stop()
+            return {"active": False, "error": ""}
+        except Exception as e:
+            return {"active": False, "error": str(e)}
 
     def toggle_cursor(self, enable: bool) -> dict:
-        cur = get_cursor()
-        if enable:
-            ok, err = cur.start(mode="cursor")
-            return {"active": ok, "error": err}
-        cur.stop_mode("cursor")
-        return {"active": False, "error": ""}
+        try:
+            cur = get_cursor()
+            if enable:
+                ok, err = cur.start(mode="cursor")
+                return {"active": ok, "error": err}
+            cur.stop_mode("cursor")
+            return {"active": False, "error": ""}
+        except Exception as e:
+            return {"active": False, "error": str(e)}
 
     def toggle_hand_cam(self, enable: bool) -> dict:
-        cur = get_cursor()
-        if enable:
-            ok, err = cur.start(mode="sword")
-            return {"active": ok, "error": err}
-        cur.stop_mode("sword")
-        return {"active": False, "error": ""}
+        try:
+            cur = get_cursor()
+            if enable:
+                ok, err = cur.start(mode="sword")
+                return {"active": ok, "error": err}
+            cur.stop_mode("sword")
+            return {"active": False, "error": ""}
+        except Exception as e:
+            return {"active": False, "error": str(e)}
 
     def get_remote_info(self) -> dict:
         ip = get_local_ip()
@@ -553,6 +565,16 @@ class RemoteHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        try:
+            self._handle_get()
+        except Exception as e:
+            print(f"[REMOTE GET ERR] {e}")
+            try:
+                self._send_json({"error": str(e)}, status=500)
+            except Exception:
+                pass
+
+    def _handle_get(self):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/remote"):
             remote_path = os.path.join(get_app_dir(), "ui", "remote.html")
@@ -623,6 +645,16 @@ class RemoteHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
+        try:
+            self._handle_post()
+        except Exception as e:
+            print(f"[REMOTE POST ERR] {e}")
+            try:
+                self._send_json({"error": str(e)}, status=500)
+            except Exception:
+                pass
+
+    def _handle_post(self):
         path = self.path.split("?", 1)[0]
         length = int(self.headers.get("Content-Length", 0))
         raw = self.rfile.read(length).decode("utf-8") if length else "{}"

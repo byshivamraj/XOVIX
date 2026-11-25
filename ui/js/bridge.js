@@ -328,6 +328,20 @@
       return;
     }
 
+    micEnabled = true;
+    btnMic.textContent = "MIC: ON";
+    btnMic.classList.add("active");
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.toggle_mic_voice) {
+      window.pywebview.api.toggle_mic_voice(true).catch(() => {});
+    } else {
+      fetch("http://127.0.0.1:8765/api/toggle_mic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enable: true })
+      }).catch(() => {});
+    }
+    subtitle.textContent = "Listening... speak naturally to Diablo.";
+
     try {
       micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -335,20 +349,6 @@
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
       source.connect(analyser);
-
-      micEnabled = true;
-      btnMic.textContent = "MIC: ON";
-      btnMic.classList.add("active");
-      if (window.pywebview && window.pywebview.api) {
-        window.pywebview.api.toggle_mic_voice(true);
-      } else {
-        fetch("http://127.0.0.1:8765/api/toggle_mic", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enable: true })
-        }).catch(() => {});
-      }
-      subtitle.textContent = "Listening... speak naturally to Diablo.";
 
       const data = new Uint8Array(analyser.frequencyBinCount);
       const monitorAudio = () => {
@@ -373,23 +373,31 @@
       };
       monitorAudio();
     } catch (err) {
-      subtitle.textContent = "Microphone access denied.";
+      subtitle.textContent = "PC Microphone ON (voice commands active).";
     }
   }
 
   // --- 5. NATIVE C++ PYTHON HAND TRACKER STREAM FOR 3D SWORDS & AIR CURSOR ---
   async function callBackendToggle(kind, enable) {
-    if (window.pywebview && window.pywebview.api) {
-      if (kind === "cursor") return await window.pywebview.api.toggle_cursor(enable);
-      return await window.pywebview.api.toggle_hand_cam(enable);
+    try {
+      if (window.pywebview && window.pywebview.api) {
+        if (kind === "cursor") return await window.pywebview.api.toggle_cursor(enable);
+        return await window.pywebview.api.toggle_hand_cam(enable);
+      }
+    } catch (e) {
+      console.warn("pywebview toggle error, trying HTTP fallback:", e);
     }
-    const url = kind === "cursor" ? "http://127.0.0.1:8765/api/toggle_cursor" : "http://127.0.0.1:8765/api/toggle_hand_cam";
-    const r = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enable })
-    });
-    return await r.json();
+    try {
+      const url = kind === "cursor" ? "http://127.0.0.1:8765/api/toggle_cursor" : "http://127.0.0.1:8765/api/toggle_hand_cam";
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enable })
+      });
+      return await r.json();
+    } catch (err) {
+      return { active: false, error: `Backend error: ${err.message || err}` };
+    }
   }
 
   async function pollHandsLoop() {
@@ -448,7 +456,7 @@
   const HAND_GUIDE_HTML = `
     <p><b>1 HAND OPEN:</b> Swords copy your exact hand</p>
     <p><b>2 HANDS OPEN:</b> Fluid Liquid Water Flow</p>
-    <p><b>2 HANDS POINT (☝☝):</b> 3D Square Box Frame</p>
+    <p><b>2 HANDS POINT (☝☝):</b> 3D Square + Live 3D Face</p>
     <p><b>2 HANDS V-SIGN (✌✌):</b> Vortex | <b>PINCH (👌👌):</b> Orb</p>
     <p><b>CLOSED FIST (✊):</b> Summon Diablo Devil Face</p>
   `;

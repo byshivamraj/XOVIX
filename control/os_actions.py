@@ -542,7 +542,7 @@ def smart_open(target: str) -> str:
         appid = status["start_app"]["appid"]
         try:
             subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{appid}"])
-            if wait_for_window(low, timeout=5.0) or focus_window(low):
+            if wait_for_window(low, timeout=5.5) or focus_window(low):
                 return f"Launched {status['start_app']['name']} desktop app."
             return f"FAILED: '{t}' launched but its window crashed or did not open."
         except Exception as e:
