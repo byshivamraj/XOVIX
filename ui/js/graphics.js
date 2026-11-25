@@ -19,7 +19,9 @@
     [5, 9], [9, 10], [10, 11], [11, 12],
     [9, 13], [13, 14], [14, 15], [15, 16],
     [13, 17], [17, 18], [18, 19], [19, 20],
-    [0, 17]
+    [0, 17],
+    // Palm interior fill segments so 1-hand silhouette is solid & accurate
+    [0, 9], [0, 13], [5, 13], [9, 17], [1, 9]
   ];
 
   /* =========================================================
@@ -314,18 +316,23 @@
       const localIdx = handCount === 2 ? (i % half) : i;
       const lm = hands[handIdx];
 
-      const bone = HAND_BONES[localIdx % HAND_BONES.length];
+      const boneIdx = localIdx % HAND_BONES.length;
+      const bone = HAND_BONES[boneIdx];
       const s = swords[i];
 
       landmarkToWorld(lm[bone[0]], ptA);
       landmarkToWorld(lm[bone[1]], ptB);
 
+      const isPalmFill = boneIdx >= 21;
+      const spread = isPalmFill ? 0.22 : 0.11;
       tempPos.lerpVectors(ptA, ptB, s.randA);
-      tempPos.x += (s.randB - 0.5) * 0.24;
-      tempPos.y += (s.randC - 0.5) * 0.24;
-      tempPos.z += Math.sin(t * 2 + s.phase) * 0.14;
+      tempPos.x += (s.randB - 0.5) * spread;
+      tempPos.y += (s.randC - 0.5) * spread;
+      tempPos.z += Math.sin(t * 2 + s.phase) * 0.08;
 
-      tempDir.subVectors(ptB, ptA).normalize();
+      tempDir.subVectors(ptB, ptA);
+      if (tempDir.lengthSq() > 0.0001) tempDir.normalize();
+      else tempDir.set(0, 1, 0);
       return true;
     },
 
@@ -430,6 +437,8 @@
     return state.shape;
   }
 
+  let prevActiveHands = 0;
+
   function animate() {
     requestAnimationFrame(animate);
     const t = clock.getElapsedTime();
@@ -439,9 +448,15 @@
     const activeHands = state.handsLandmarks.length;
     for (let h = 0; h < activeHands; h++) {
       landmarkToWorld(state.handsLandmarks[h][9], handCenters[h]);
-      handVelocities[h].subVectors(handCenters[h], prevHandCenters[h]).clampLength(0, 1.5);
-      prevHandCenters[h].copy(handCenters[h]);
+      if (h >= prevActiveHands) {
+        prevHandCenters[h].copy(handCenters[h]);
+        handVelocities[h].set(0, 0, 0);
+      } else {
+        handVelocities[h].subVectors(handCenters[h], prevHandCenters[h]).clampLength(0, 1.6);
+        prevHandCenters[h].copy(handCenters[h]);
+      }
     }
+    prevActiveHands = activeHands;
 
     const mode = getActiveMode();
     const formationFn = Formations[mode] || Formations.DIABLO_TEXT;
@@ -450,9 +465,11 @@
       const s = swords[i];
 
       if (mode === "WATER_FLOW") {
-        s.vel.x += Math.sin(s.pos.y * 0.45 + t * 1.4 + s.phase) * 0.012;
-        s.vel.y += Math.cos(s.pos.x * 0.45 + t * 1.2 + s.phase) * 0.012;
-        s.vel.z += Math.sin(s.pos.x * 0.3 + t + s.phase) * 0.008;
+        // Coherent spatially smooth fluid waves (river-like laminar currents)
+        const flowPhase = s.phase * 0.08;
+        s.vel.x += Math.sin(s.pos.y * 0.42 + t * 1.8 + flowPhase) * 0.018;
+        s.vel.y += Math.cos(s.pos.x * 0.38 + t * 1.5 + flowPhase) * 0.016;
+        s.vel.z += Math.sin(s.pos.x * 0.35 - s.pos.y * 0.35 + t * 1.3) * 0.011;
 
         for (let h = 0; h < activeHands; h++) {
           const hc = handCenters[h];
@@ -462,32 +479,42 @@
           const dz = s.pos.z - hc.z;
           const distSq = dx * dx + dy * dy + dz * dz;
 
-          if (distSq < 42.25) { // 6.5^2
+          if (distSq < 72.25) { // 8.5^2 wider smooth two-hand fluid envelope
             const dist = Math.sqrt(distSq) + 0.001;
-            const influence = 1 - dist / 6.5;
-            s.vel.x += hv.x * influence * 0.32 + (-dy / dist) * influence * 0.045;
-            s.vel.y += hv.y * influence * 0.32 + (dx / dist) * influence * 0.045;
+            const influence = 1 - dist / 8.5;
+            const swirlSign = h === 0 ? 1 : -1;
+            s.vel.x += hv.x * influence * 0.42 + (-dy / dist) * swirlSign * influence * 0.055;
+            s.vel.y += hv.y * influence * 0.42 + (dx / dist) * swirlSign * influence * 0.055;
+            s.vel.z += hv.z * influence * 0.25;
           }
         }
 
-        s.vel.x -= s.pos.x * 0.0025;
-        s.vel.y -= s.pos.y * 0.0025;
-        s.vel.z -= s.pos.z * 0.004;
-        s.vel.multiplyScalar(0.94);
+        // Flowing ribbon cohesion between both hands
+        if (activeHands >= 2) {
+          const midX = (handCenters[0].x + handCenters[1].x) * 0.5;
+          const midY = (handCenters[0].y + handCenters[1].y) * 0.5;
+          s.vel.x += (midX - s.pos.x) * 0.0022;
+          s.vel.y += (midY - s.pos.y) * 0.0022;
+        }
+
+        s.vel.x -= s.pos.x * 0.003;
+        s.vel.y -= s.pos.y * 0.0035;
+        s.vel.z -= s.pos.z * 0.006;
+        s.vel.multiplyScalar(0.935);
         s.pos.add(s.vel);
 
-        if (s.vel.lengthSq() > 0.0002) {
+        if (s.vel.lengthSq() > 0.00015) {
           velNorm.copy(s.vel).normalize();
-          s.dir.lerp(velNorm, 0.2).normalize();
+          s.dir.lerp(velNorm, 0.24).normalize();
         }
       } else {
         const hasDir = formationFn(i, t, state);
-        const lerpSpeed = mode === "HAND_MIMIC" ? 0.2 : mode === "DIABLO_TEXT" ? 0.14 : mode === "DEVIL_FACE" ? 0.12 : 0.06;
+        const lerpSpeed = mode === "HAND_MIMIC" ? 0.28 : mode === "DIABLO_TEXT" ? 0.14 : mode === "DEVIL_FACE" ? 0.12 : 0.06;
         s.vel.subVectors(tempPos, s.pos).multiplyScalar(lerpSpeed);
         s.pos.add(s.vel);
 
         if (hasDir) {
-          s.dir.lerp(tempDir, 0.22).normalize();
+          s.dir.lerp(tempDir, 0.28).normalize();
         } else if (mode === "DEVIL_FACE") {
           lookVec.set(s.pos.x * 0.15, s.pos.y * 0.15, 7).sub(s.pos).normalize();
           s.dir.lerp(lookVec, 0.16).normalize();
@@ -499,7 +526,8 @@
 
       let scale = s.baseScale + Math.sin(t * s.speed * 2.0 + s.phase) * s.scaleAmp;
       if (mode === "DIABLO_TEXT") scale = 0.34;
-      else if (mode === "HAND_MIMIC") scale = 0.36 + s.randA * 0.24;
+      else if (mode === "HAND_MIMIC") scale = 0.32 + s.randA * 0.16;
+      else if (mode === "WATER_FLOW") scale = 0.36 + s.randA * 0.24;
       else if (mode === "DEVIL_FACE") {
         scale = s.role === "HORN"
           ? CONFIG.FACE_SWORD_SCALE * 1.15

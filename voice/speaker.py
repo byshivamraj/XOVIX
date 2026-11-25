@@ -14,13 +14,14 @@ DEFAULT_ENGLISH_VOICE = "en-US-ChristopherNeural"
 DEFAULT_HINDI_VOICE = "hi-IN-MadhurNeural"
 
 HINDI_KEYWORDS = {
-    "bhai", "kya", "kaise", "karo", "kar", "raha", "rahi", "rahe",
-    "hoon", "haan", "nahi", "theek", "namaste", "aap", "tum",
+    "bhai", "kya", "kaise", "kaisa", "kaisi", "karo", "karna", "kar", "raha", "rahi", "rahe",
+    "hoon", "haan", "nahi", "theek", "thik", "namaste", "aap", "tum",
     "mera", "meri", "mere", "apna", "apni", "badhiya", "shukriya",
-    "dost", "bolo", "batao", "kaun", "kab", "kyun", "kahan", "acha",
-    "accha", "suno", "samajh", "aaya", "aayi", "gaya", "gayi",
-    "karenge", "karta", "karti", "dekho", "chal", "chalo", "shivam",
-    "kijiye", "dekh", "liye", "aur", "toh", "ab", "lekin"
+    "dost", "bolo", "batao", "bata", "kaun", "kab", "kyun", "kahan", "acha",
+    "accha", "suno", "samajh", "aaya", "aayi", "gaya", "gayi", "mast", "yaar",
+    "karenge", "karta", "karti", "dekho", "chal", "chalo", "khol", "kholo",
+    "kijiye", "dekh", "liye", "aur", "toh", "ab", "lekin", "bhej", "bhejo",
+    "band", "chalao", "sunao", "likho", "mujhe", "humne", "maine", "diya", "gayi"
 }
 
 

@@ -24,6 +24,7 @@ dist/
 # User Data & History (Keep your private keys & chats off Git)
 memory/data/history.json
 memory/data/facts.json
+memory/data/commands_log.json
 memory/data/user_config.json
 !memory/data/.gitkeep
 

@@ -1,7 +1,8 @@
 import os
 import sys
+from core.paths import get_app_dir
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = get_app_dir()
 
 
 def get_startup_vbs_path() -> str:

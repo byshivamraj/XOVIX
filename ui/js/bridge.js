@@ -54,6 +54,11 @@
   let micStream = null;
   let lastSoundTime = 0;
   let mpCamera = null;
+  let mpHands = null;
+  let smoothedHands = [];
+  let lastValidHandsTime = 0;
+  let lastTwoHandTime = 0;
+  let closedFistStreak = 0;
   let noiseFloor = 12;
 
   setInterval(() => {
@@ -283,10 +288,14 @@
     if (!cursorEnabled) {
       if (handEnabled) {
         stopSwordCam();
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 350));
       }
       if (window.pywebview && window.pywebview.api) {
-        await window.pywebview.api.toggle_cursor(true);
+        const res = await window.pywebview.api.toggle_cursor(true);
+        if (res && res.active === false) {
+          subtitle.textContent = res.error || "Air Cursor could not start webcam.";
+          return;
+        }
       }
       cursorEnabled = true;
       btnCursor.textContent = "CURSOR: ON";
@@ -300,7 +309,7 @@
       }
       if (teleMode) teleMode.textContent = "AIR CURSOR";
       gestureGuide.innerHTML = `
-        <p><b>INDEX FINGER:</b> Point to move cursor</p>
+        <p><b>HAND / INDEX:</b> Move Arrow Cursor smoothly</p>
         <p><b>THUMB + INDEX TOUCH:</b> Left Click / Hold Drag</p>
         <p><b>THUMB + MIDDLE TOUCH:</b> Right Click</p>
         <p><b>2 FINGERS UP:</b> Scroll Up / Down</p>
@@ -340,28 +349,69 @@
       try { mpCamera.stop(); } catch (e) {}
       mpCamera = null;
     }
+    if (mpHands) {
+      try { mpHands.close(); } catch (e) {}
+      mpHands = null;
+    }
     if (videoEl.srcObject) {
       videoEl.srcObject.getTracks().forEach((t) => t.stop());
       videoEl.srcObject = null;
     }
+    smoothedHands = [];
+    lastValidHandsTime = 0;
+    lastTwoHandTime = 0;
+    closedFistStreak = 0;
     camWrapper.classList.remove("active");
     window.DiabloGraphics.setHands([], false, "STANDBY");
     btnHand.textContent = "CAM: OFF";
     btnHand.classList.remove("active");
   }
 
-  // --- 7. SWORD HAND CAM ---
+  // --- 7. SWORD HAND CAM (Accurate Single-Hand Mimic, 2-Hand Water Flow, Closed Fist) ---
   function isHandClosed(lm) {
     const wrist = lm[0];
     const palm = lm[9];
     const palmSize = Math.max(0.05, Math.hypot(palm.x - wrist.x, palm.y - wrist.y));
-    const tips = [8, 12, 16, 20];
-    let closedCount = 0;
-    for (const idx of tips) {
-      const dist = Math.hypot(lm[idx].x - palm.x, lm[idx].y - palm.y);
-      if (dist / palmSize < 0.90) closedCount++;
+    const fingers = [
+      [8, 6],   // Index tip & PIP
+      [12, 10], // Middle tip & PIP
+      [16, 14], // Ring tip & PIP
+      [20, 18]  // Pinky tip & PIP
+    ];
+    let curledCount = 0;
+    let indexCurled = false;
+    let middleCurled = false;
+    for (let i = 0; i < fingers.length; i++) {
+      const [tipIdx, pipIdx] = fingers[i];
+      const tipWrist = Math.hypot(lm[tipIdx].x - wrist.x, lm[tipIdx].y - wrist.y);
+      const pipWrist = Math.hypot(lm[pipIdx].x - wrist.x, lm[pipIdx].y - wrist.y);
+      const tipPalm = Math.hypot(lm[tipIdx].x - palm.x, lm[tipIdx].y - palm.y);
+      const isCurled = (tipWrist < pipWrist * 1.03) || (tipPalm < palmSize * 0.56);
+      if (isCurled) {
+        curledCount++;
+        if (i === 0) indexCurled = true;
+        if (i === 1) middleCurled = true;
+      }
     }
-    return closedCount >= 3;
+    return curledCount >= 4 || (curledCount >= 3 && indexCurled && middleCurled);
+  }
+
+  function smoothLandmarks(rawList) {
+    const sorted = [...rawList].sort((a, b) => a[9].x - b[9].x);
+    if (smoothedHands.length !== sorted.length) {
+      smoothedHands = sorted.map((lm) => lm.map((pt) => ({ x: pt.x, y: pt.y, z: pt.z || 0 })));
+      return smoothedHands;
+    }
+    const alpha = 0.52;
+    smoothedHands = sorted.map((lm, hIdx) => {
+      const prev = smoothedHands[hIdx];
+      return lm.map((pt, k) => ({
+        x: prev[k].x + (pt.x - prev[k].x) * alpha,
+        y: prev[k].y + (pt.y - prev[k].y) * alpha,
+        z: prev[k].z + ((pt.z || 0) - prev[k].z) * alpha
+      }));
+    });
+    return smoothedHands;
   }
 
   async function toggleHandCam() {
@@ -379,37 +429,56 @@
 
     if (cursorEnabled) {
       await toggleCursor();
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 350));
     }
 
     if (typeof Hands === "undefined" || typeof Camera === "undefined") {
-      subtitle.textContent = "MediaPipe scripts loading... please wait a moment.";
+      subtitle.textContent = "MediaPipe scripts still loading... check internet & try again.";
       return;
     }
 
-    const hands = new Hands({
+    mpHands = new Hands({
       locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
     });
-    hands.setOptions({
+    mpHands.setOptions({
       maxNumHands: 2,
-      modelComplexity: 1,
-      minDetectionConfidence: 0.5,
-      minTrackingConfidence: 0.5
+      modelComplexity: 0,
+      minDetectionConfidence: 0.60,
+      minTrackingConfidence: 0.55
     });
 
-    hands.onResults((res) => {
+    mpHands.onResults((res) => {
       if (!handEnabled) return;
-      const list = res.multiHandLandmarks || [];
-      if (list.length === 0) {
+      const now = performance.now();
+      const rawList = res.multiHandLandmarks || [];
+
+      if (rawList.length === 0) {
+        // Hold last tracked hands across brief fast-motion drop frames (up to 380ms)
+        if (smoothedHands.length > 0 && (now - lastValidHandsTime) < 380) {
+          return;
+        }
+        smoothedHands = [];
+        closedFistStreak = 0;
         window.DiabloGraphics.setHands([], false, "STANDBY");
         if (teleMode && !cursorEnabled) teleMode.textContent = "STANDBY";
         return;
       }
-      const anyClosed = list.some((lm) => isHandClosed(lm));
-      if (anyClosed) {
+
+      const list = smoothLandmarks(rawList);
+      lastValidHandsTime = now;
+
+      const closedNow = list.some((lm) => isHandClosed(lm));
+      closedFistStreak = closedNow ? (closedFistStreak + 1) : 0;
+
+      if (closedFistStreak >= 2) {
         window.DiabloGraphics.setHands(list, true, "DEVIL FACE");
         if (teleMode) teleMode.textContent = "DEVIL FACE";
       } else if (list.length >= 2) {
+        lastTwoHandTime = now;
+        window.DiabloGraphics.setHands(list, false, "WATER FLOW");
+        if (teleMode) teleMode.textContent = "WATER FLOW";
+      } else if ((now - lastTwoHandTime) < 280) {
+        // Keep Water Flow active cleanly if 2nd hand overlaps briefly
         window.DiabloGraphics.setHands(list, false, "WATER FLOW");
         if (teleMode) teleMode.textContent = "WATER FLOW";
       } else {
@@ -419,17 +488,21 @@
     });
 
     try {
-      let lastSend = 0;
+      let isSendingFrame = false;
       mpCamera = new Camera(videoEl, {
         onFrame: async () => {
-          const now = performance.now();
-          if (handEnabled && now - lastSend > 50) {
-            lastSend = now;
-            await hands.send({ image: videoEl });
+          if (!handEnabled || !mpHands || isSendingFrame) return;
+          if (!videoEl.videoWidth || !videoEl.videoHeight) return;
+          isSendingFrame = true;
+          try {
+            await mpHands.send({ image: videoEl });
+          } catch (e) {
+          } finally {
+            isSendingFrame = false;
           }
         },
-        width: 240,
-        height: 180
+        width: 480,
+        height: 360
       });
       await mpCamera.start();
       handEnabled = true;
@@ -441,7 +514,8 @@
       btnHand.classList.add("active");
       subtitle.textContent = "Sword Hand Cam ON. 1 Hand = Shape | 2 Hands = Water Flow | Fist = Devil Face.";
     } catch (err) {
-      subtitle.textContent = "Webcam access denied.";
+      stopSwordCam();
+      subtitle.textContent = "Webcam access denied or busy.";
     }
   }
 

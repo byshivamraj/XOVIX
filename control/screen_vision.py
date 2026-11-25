@@ -3,9 +3,9 @@ from PIL import Image
 import mss
 
 
-def capture_screen_bytes(max_width: int = 1024) -> tuple[bytes, int, int]:
+def capture_screen_bytes(max_width: int = 1366) -> tuple[bytes, int, int]:
     """Captures the screen and returns (jpeg_bytes, screen_w, screen_h).
-    Optimized for high-speed transmission and vision accuracy.
+    Optimized for crisp text/UI legibility and fast multimodal inference.
     """
     img = None
     screen_w, screen_h = 1920, 1080
@@ -62,5 +62,5 @@ def capture_screen_bytes(max_width: int = 1024) -> tuple[bytes, int, int]:
         img = img.resize((max_width, target_h), Image.Resampling.BILINEAR)
 
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=55)
+    img.save(buf, format="JPEG", quality=72)
     return buf.getvalue(), screen_w, screen_h

@@ -277,11 +277,11 @@ class DiabloAPI:
 
     def toggle_cursor(self, enable: bool) -> dict:
         if enable:
-            CURSOR_CTRL.start()
-            return {"active": True}
+            ok, err = CURSOR_CTRL.start()
+            return {"active": ok, "error": err}
         else:
             CURSOR_CTRL.stop()
-            return {"active": False}
+            return {"active": False, "error": ""}
 
     def get_remote_info(self) -> dict:
         ip = get_local_ip()
@@ -337,15 +337,17 @@ class RemoteHandler(BaseHTTPRequestHandler):
             self.send_header("Expires", "0")
             self.end_headers()
             try:
-                while CURSOR_CTRL.running:
+                wait_start = time.time()
+                while CURSOR_CTRL.running or (time.time() - wait_start < 1.5 and CURSOR_CTRL.latest_jpeg is None):
                     jpeg = CURSOR_CTRL.latest_jpeg
                     if jpeg:
-                        self.wfile.write(b"--frame\r\n")
-                        self.send_header("Content-Type", "image/jpeg")
-                        self.send_header("Content-Length", str(len(jpeg)))
-                        self.end_headers()
-                        self.wfile.write(jpeg)
-                        self.wfile.write(b"\r\n")
+                        header = (
+                            b"--frame\r\n"
+                            b"Content-Type: image/jpeg\r\n"
+                            b"Content-Length: " + str(len(jpeg)).encode("ascii") + b"\r\n\r\n"
+                        )
+                        self.wfile.write(header + jpeg + b"\r\n")
+                        self.wfile.flush()
                     time.sleep(0.035)
             except Exception:
                 pass
