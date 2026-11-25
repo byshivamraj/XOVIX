@@ -1,4 +1,6 @@
+import base64
 import ctypes
+import io
 import json
 import os
 import socket
@@ -9,6 +11,7 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pyautogui
+import qrcode
 import webview
 
 # Configure Windows Per-Monitor DPI Awareness so screen vision coordinates match physical pixels 1:1
@@ -19,6 +22,8 @@ except Exception:
         ctypes.windll.user32.SetProcessDPIAware()
     except Exception:
         pass
+
+user32 = ctypes.windll.user32
 
 from control.autostart import enable_autostart, disable_autostart, is_autostart_enabled
 from control.finger_cursor import FingerCursorController
@@ -31,28 +36,69 @@ from voice.speaker import DiabloSpeaker
 REMOTE_PORT = 8765
 MAIN_WINDOW = None
 CURSOR_CTRL = FingerCursorController()
-AGENT = DiabloAgent(max_steps=10)
+AGENT = DiabloAgent(max_steps=8)
+LAST_HUD_STATUS = "Diablo AI connected and ready."
 
 
 def get_local_ip() -> str:
+    """Finds the true LAN/Wi-Fi IP address, avoiding virtual adapter subnets."""
+    candidates = []
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
         ip = s.getsockname()[0]
         s.close()
-        return ip
+        if ip and not ip.startswith(("127.", "169.254.", "192.168.56.")):
+            return ip
+        candidates.append(ip)
     except Exception:
-        return "127.0.0.1"
+        pass
+
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if ip.startswith(("127.", "169.254.", "192.168.56.")):
+                continue
+            if ip.startswith(("192.168.", "10.", "172.")):
+                return ip
+            candidates.append(ip)
+    except Exception:
+        pass
+
+    return candidates[0] if candidates else "127.0.0.1"
+
+
+def generate_qr_data_url(text: str) -> str:
+    """Generates a crisp offline PNG QR code data URL with zero external web requests."""
+    try:
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=8,
+            border=2,
+        )
+        qr.add_data(text)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="#111111", back_color="#ffffff").convert("RGB")
+        img = img.resize((220, 220))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return f"data:image/png;base64,{b64}"
+    except Exception as e:
+        print(f"[QR WARN] {e}")
+        return ""
 
 
 def _eval_js_safe(code: str):
     if not MAIN_WINDOW:
         return
+
     def _worker():
         try:
             MAIN_WINDOW.evaluate_js(code)
         except Exception:
             pass
+
     threading.Thread(target=_worker, daemon=True).start()
 
 
@@ -62,7 +108,9 @@ def _ui_set_speaking(active: bool):
 
 
 def _ui_set_subtitle(msg: str):
-    safe_msg = json.dumps(str(msg))
+    global LAST_HUD_STATUS
+    LAST_HUD_STATUS = str(msg)
+    safe_msg = json.dumps(LAST_HUD_STATUS)
     _eval_js_safe(f"if(window.diabloUI && window.diabloUI.setSubtitle) window.diabloUI.setSubtitle({safe_msg});")
 
 
@@ -73,20 +121,19 @@ def _run_agent_task(text: str):
     clean_text = (text or "").strip()
     if not clean_text:
         return ""
-    _ui_set_subtitle(f"YOU: {clean_text}")
+    _ui_set_subtitle(f"YOU: {clean_text}  •  Thinking...")
     try:
         reply = AGENT.run(clean_text, status_callback=_ui_set_subtitle)
         _ui_set_subtitle(f"DIABLO: {reply}")
 
-        # Mute speech for simple mechanical commands (scroll, page down/up, silent clicks)
         silent_triggers = (
-            "scroll", "page down", "page up", "niche", "upar", "niche karo", "upar karo",
-            "move cursor", "wait", "hold", "click", "dabao"
+            "scroll", "page down", "page up", "niche", "upar",
+            "move cursor", "wait", "hold", "click", "dabao", "close tab"
         )
         low_cmd = clean_text.lower().strip()
         low_rep = reply.lower().strip()
         is_silent = any(t in low_cmd for t in silent_triggers) or (
-            low_rep in {"scrolled.", "scrolled", "done.", "ho gaya.", "clicked.", "waited."}
+            low_rep in {"scrolled.", "scrolled", "scrolled down.", "scrolled up.", "done.", "ho gaya.", "clicked.", "waited."}
         )
         if not is_silent:
             SPEAKER.speak(reply)
@@ -184,7 +231,6 @@ class DiabloAPI:
         if not username:
             return {"ok": False, "error": "Operator name is required."}
 
-        # Resolve existing keys if user left an input blank
         env_file = get_env_path()
         if os.path.exists(env_file):
             try:
@@ -207,17 +253,14 @@ class DiabloAPI:
         if not deepseek_key or len(deepseek_key) < 15:
             return {"ok": False, "error": "DeepSeek API key is required."}
 
-        # Verify Google Gemini
         valid_g, msg_g = verify_api_key("gemini", gemini_key)
         if not valid_g:
             return {"ok": False, "error": f"Gemini Error: {msg_g}"}
 
-        # Verify DeepSeek
         valid_d, msg_d = verify_api_key("deepseek", deepseek_key)
         if not valid_d:
             return {"ok": False, "error": f"DeepSeek Error: {msg_d}"}
 
-        # Verify Groq if provided
         if groq_key and len(groq_key) >= 15:
             valid_gr, msg_gr = verify_api_key("groq", groq_key)
             if not valid_gr:
@@ -271,21 +314,32 @@ class DiabloAPI:
         if enable:
             LISTENER.start()
             return {"active": True}
-        else:
-            LISTENER.stop()
-            return {"active": False}
+        LISTENER.stop()
+        return {"active": False}
 
     def toggle_cursor(self, enable: bool) -> dict:
         if enable:
-            ok, err = CURSOR_CTRL.start()
+            ok, err = CURSOR_CTRL.start(mode="cursor")
             return {"active": ok, "error": err}
-        else:
-            CURSOR_CTRL.stop()
-            return {"active": False, "error": ""}
+        CURSOR_CTRL.stop_mode("cursor")
+        return {"active": False, "error": ""}
+
+    def toggle_hand_cam(self, enable: bool) -> dict:
+        if enable:
+            ok, err = CURSOR_CTRL.start(mode="sword")
+            return {"active": ok, "error": err}
+        CURSOR_CTRL.stop_mode("sword")
+        return {"active": False, "error": ""}
 
     def get_remote_info(self) -> dict:
         ip = get_local_ip()
-        return {"ip": ip, "port": REMOTE_PORT, "url": f"http://{ip}:{REMOTE_PORT}/remote"}
+        url = f"http://{ip}:{REMOTE_PORT}/remote"
+        return {
+            "ip": ip,
+            "port": REMOTE_PORT,
+            "url": url,
+            "qr_data_url": generate_qr_data_url(url),
+        }
 
     def handle_command(self, text: str) -> str:
         print(f"[COMMAND] {text}")
@@ -306,9 +360,28 @@ class RemoteHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def _send_cors(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+    def _send_json(self, payload: dict, status: int = 200):
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self._send_cors()
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._send_cors()
+        self.end_headers()
+
     def do_GET(self):
-        if self.path in ("/", "/remote"):
-            # Check bundle dir first, then app dir
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/remote"):
             remote_path = os.path.join(get_app_dir(), "ui", "remote.html")
             if not os.path.exists(remote_path):
                 remote_path = os.path.join(get_bundle_dir(), "ui", "remote.html")
@@ -317,20 +390,22 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 with open(remote_path, "rb") as f:
                     body = f.read()
                 self.send_response(200)
+                self._send_cors()
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers()
                 self.wfile.write(body)
             else:
                 self.send_response(404)
                 self.end_headers()
-        elif self.path == "/api/remote_info":
-            info = api_instance.get_remote_info()
+        elif path == "/api/remote_info":
+            self._send_json(api_instance.get_remote_info())
+        elif path == "/api/hands":
+            self._send_json(CURSOR_CTRL.latest_hands_state)
+        elif path == "/api/status":
+            self._send_json({"status": LAST_HUD_STATUS})
+        elif path == "/cursor_feed":
             self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(info).encode("utf-8"))
-        elif self.path.startswith("/cursor_feed"):
-            self.send_response(200)
+            self._send_cors()
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
             self.send_header("Pragma", "no-cache")
@@ -348,7 +423,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                         )
                         self.wfile.write(header + jpeg + b"\r\n")
                         self.wfile.flush()
-                    time.sleep(0.035)
+                    time.sleep(0.032)
             except Exception:
                 pass
             return
@@ -357,6 +432,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
+        path = self.path.split("?", 1)[0]
         length = int(self.headers.get("Content-Length", 0))
         raw = self.rfile.read(length).decode("utf-8") if length else "{}"
         try:
@@ -364,34 +440,50 @@ class RemoteHandler(BaseHTTPRequestHandler):
         except Exception:
             data = {}
 
-        if self.path == "/api/command":
+        if path == "/api/command":
             cmd = data.get("command", "")
             reply = _run_agent_task(cmd)
-            resp = json.dumps({"reply": reply}).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(resp)
-        elif self.path == "/api/action":
-            sw, sh = pyautogui.size()
-            result = execute_action(data, sw, sh)
-            _ui_set_subtitle(f"REMOTE ACTION: {result}")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"result": result}).encode("utf-8"))
-        elif self.path == "/api/mouse_move":
+            self._send_json({"reply": reply})
+        elif path == "/api/command_async":
+            cmd = data.get("command", "")
+            api_instance.handle_command(cmd)
+            self._send_json({"queued": True})
+        elif path == "/api/toggle_hand_cam":
+            res = api_instance.toggle_hand_cam(bool(data.get("enable", False)))
+            self._send_json(res)
+        elif path == "/api/toggle_cursor":
+            res = api_instance.toggle_cursor(bool(data.get("enable", False)))
+            self._send_json(res)
+        elif path == "/api/toggle_mic":
+            res = api_instance.toggle_mic_voice(bool(data.get("enable", False)))
+            self._send_json(res)
+        elif path == "/api/action":
+            act = str(data.get("action", "")).lower().strip()
+            if act == "click":
+                user32.mouse_event(0x0002, 0, 0, 0, 0)
+                user32.mouse_event(0x0004, 0, 0, 0, 0)
+                result = "Left click."
+            elif act == "right_click":
+                user32.mouse_event(0x0008, 0, 0, 0, 0)
+                user32.mouse_event(0x0010, 0, 0, 0, 0)
+                result = "Right click."
+            elif act == "scroll":
+                amt = int(data.get("amount", -450))
+                user32.mouse_event(0x0800, 0, 0, amt, 0)
+                result = f"Scrolled {amt}."
+            else:
+                sw, sh = pyautogui.size()
+                result = execute_action(data, sw, sh)
+            _ui_set_subtitle(f"REMOTE: {result}")
+            self._send_json({"result": result})
+        elif path == "/api/mouse_move":
             dx = int(data.get("dx", 0))
             dy = int(data.get("dy", 0))
-            try:
-                pyautogui.moveRel(dx, dy)
-            except Exception:
-                pass
-            self.send_response(200)
-            self.end_headers()
-        elif self.path == "/api/terminate":
-            self.send_response(200)
-            self.end_headers()
+            if dx != 0 or dy != 0:
+                user32.mouse_event(0x0001, dx, dy, 0, 0)
+            self._send_json({"ok": True})
+        elif path == "/api/terminate":
+            self._send_json({"terminating": True})
             threading.Timer(0.2, api_instance.terminate_app).start()
         else:
             self.send_response(404)

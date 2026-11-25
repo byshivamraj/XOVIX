@@ -60,10 +60,9 @@ html, body {
   display: flex;
   flex-direction: column;
   padding: 14px 12px;
-  background: var(--panel-bg);
+  background: rgba(12, 2, 4, 0.88);
   border: 1px solid var(--panel-border);
   border-radius: 10px;
-  backdrop-filter: blur(10px);
 }
 
 .diag-block {
@@ -162,10 +161,9 @@ html, body {
   flex-direction: column;
   gap: 10px;
   padding: 14px 12px;
-  background: var(--panel-bg);
+  background: rgba(12, 2, 4, 0.88);
   border: 1px solid var(--panel-border);
   border-radius: 10px;
-  backdrop-filter: blur(10px);
   transition: width 0.25s ease;
 }
 
@@ -289,8 +287,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(5, 0, 1, 0.84);
-  backdrop-filter: blur(10px);
+  background: rgba(5, 0, 1, 0.88);
 }
 
 .modal-overlay.hidden, .hidden { display: none !important; }
@@ -389,11 +386,10 @@ html, body {
 .cmd-bar {
   display: flex;
   width: min(500px, 50vw);
-  background: rgba(12, 2, 4, 0.86);
+  background: rgba(12, 2, 4, 0.90);
   border: 1px solid rgba(255, 26, 53, 0.38);
   border-radius: 10px;
   overflow: hidden;
-  backdrop-filter: blur(10px);
 }
 
 .cmd-bar input {

@@ -6,25 +6,23 @@ from dotenv import load_dotenv
 from core.paths import get_env_path
 from core.prompts import SYSTEM_PROMPT
 
-# Active Gemini vision models (ordered fast-first with automatic failover)
+# Fastest active Gemini vision model (~1.7s) with instant cooldown failover to Groq (0.5s)
 DEFAULT_GEMINI_MODELS = [
     "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
 ]
 
-# Ultra-fast Groq LPU model
 GROQ_MODELS = [
     "qwen/qwen3.8-27b",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
 ]
 
-# Uncensored / adult / casual roast triggers routed via Groq cleanly
 UNRESTRICTED_KEYWORDS = {
     "18+", "adult", "nsfw", "gaali", "curse", "swear", "bad word", "roast",
     "fuck", "shit", "bitch", "ass", "dick", "pussy", "bastard", "cunt", "damn",
     "bhenchod", "madarchod", "chutiya", "gand", "lund", "choot", "bhosdike", "harami", "kutta"
 }
 
-# Distinct Hindi/Hinglish words (strictly whole-word matched so English never false-triggers)
 HINDI_COMMAND_WORDS = {
     "kya", "kaise", "kaisa", "kaisi", "kholo", "khol", "karo", "karna", "band",
     "chalo", "chalao", "bhej", "bhejo", "batao", "bata", "sunao", "likho", "dekho", "dekh",
@@ -36,7 +34,6 @@ HINDI_COMMAND_WORDS = {
 
 
 def detect_command_language(user_request: str) -> str:
-    """Accurately classifies current command as HINDI or ENGLISH per turn."""
     req = (user_request or "").strip()
     if not req:
         return "ENGLISH"
@@ -51,56 +48,46 @@ def detect_command_language(user_request: str) -> str:
 
 def is_unrestricted_request(user_request: str) -> bool:
     req = (user_request or "").lower()
-    for kw in UNRESTRICTED_KEYWORDS:
-        if re.search(rf"\b{re.escape(kw)}\b", req):
-            return True
-    return False
+    return any(re.search(rf"\b{re.escape(kw)}\b", req) for kw in UNRESTRICTED_KEYWORDS)
 
 
-def is_instant_hotkey_command(user_request: str, step_log: str) -> bool:
-    """Single-step mechanical hotkeys need zero slow screenshot upload."""
-    if step_log and step_log.strip():
-        return False
-    req = (user_request or "").lower().strip()
-    # Compound commands with conjunctions are NOT single instant hotkeys
-    if any(c in req for c in (" and ", " aur ", " then ", " fir ", " phir ", " after ", "&")):
-        return False
-    instant_patterns = (
-        "scroll down", "scroll up", "page down", "page up",
-        "minimize all", "show desktop", "close tab", "close this tab",
-        "close window", "close app", "volume up", "volume down", "mute", "unmute"
-    )
-    return any(p in req for p in instant_patterns)
-
-
-def needs_screen_vision(user_request: str, step_log: str) -> bool:
+def needs_screen_image(user_request: str, step_log: str) -> bool:
+    """Uploads live screenshot whenever visual inspection is actually required (Step 2+ or screen-reading requests)."""
     if step_log and step_log.strip():
         return True
-    if is_instant_hotkey_command(user_request, step_log):
-        return False
     req = (user_request or "").lower()
-    screen_keywords = (
-        "screen", "look", "see", "read", "tab", "window", "close", "click",
-        "open", "search", "whatsapp", "telegram", "discord", "instagram", "spotify",
-        "youtube", "chrome", "brave", "notepad", "vscode", "code", "type", "find",
-        "minimize", "scroll", "press", "inspect", "check", "missing", "installed",
-        "download", "install", "dekho", "dekh", "band", "chalao", "kholo", "khol",
-        "likho", "daba", "dabao", "bhejo", "bhej", "send", "message", "msg", "chat",
-        "play", "sunao", "shutdown", "file", "save", "and", "aur", "then", "fir", "phir"
+    visual_words = (
+        "screen", "look", "see", "read", "what is on", "what's on", "click", "select",
+        "tab", "this tab", "that tab", "window", "dekho", "dekh", "kahan", "hover",
+        "search on screen", "close this", "close the tab", "close tab"
     )
-    return any(re.search(rf"\b{re.escape(w)}\b", req) for w in screen_keywords)
+    return any(w in req for w in visual_words)
+
+
+def needs_system_telemetry(user_request: str, step_log: str) -> bool:
+    """Attaches fast local OS state (active window, installed/missing apps) without network latency."""
+    if step_log and step_log.strip():
+        return True
+    req = (user_request or "").lower()
+    os_words = (
+        "screen", "look", "see", "read", "tab", "window", "close", "click", "open",
+        "search", "whatsapp", "telegram", "discord", "instagram", "spotify", "youtube",
+        "chrome", "brave", "notepad", "vscode", "code", "type", "find", "minimize",
+        "scroll", "press", "inspect", "check", "missing", "installed", "download",
+        "install", "dekho", "dekh", "band", "chalao", "kholo", "khol", "likho",
+        "daba", "dabao", "bhejo", "bhej", "send", "message", "msg", "chat", "play",
+        "sunao", "shutdown", "file", "save"
+    )
+    return any(re.search(rf"\b{re.escape(w)}\b", req) for w in os_words)
 
 
 def sanitize_bilingual_repetition(text: str) -> str:
-    """Removes accidental bilingual echoes like 'Opened Notepad. Notepad khol diya hai.'"""
     if not text:
         return ""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?।])\s+", text.strip()) if s.strip()]
     if len(sentences) <= 1:
         return text.strip()
-
-    s1 = sentences[0].lower()
-    s2 = sentences[1].lower()
+    s1, s2 = sentences[0].lower(), sentences[1].lower()
     echo_pairs = [
         ("open", "khol"), ("done", "ho gaya"), ("done", "kar diya"),
         ("closed", "band"), ("sent", "bhej"), ("playing", "chala"), ("scrolled", "scroll"),
@@ -114,6 +101,7 @@ def sanitize_bilingual_repetition(text: str) -> str:
 class DiabloBrain:
     def __init__(self):
         self._gemini_cooldown_until = 0.0
+        self._groq_cooldowns = {}
 
     def _load_env(self):
         env_file = get_env_path()
@@ -144,7 +132,9 @@ class DiabloBrain:
             if isinstance(parsed, dict):
                 raw_reply = parsed.get("reply") or parsed.get("thought") or "Understood."
                 parsed["reply"] = sanitize_bilingual_repetition(str(raw_reply))
-                if not isinstance(parsed.get("action"), dict):
+                if isinstance(parsed.get("action"), str) and parsed["action"].strip():
+                    parsed["action"] = {"action": parsed["action"].strip()}
+                elif not isinstance(parsed.get("action"), dict):
                     parsed["action"] = {"action": "none"}
                 if not isinstance(parsed.get("steps"), list):
                     parsed["steps"] = []
@@ -161,7 +151,7 @@ class DiabloBrain:
             "done": True,
             "reply": clean_fallback,
             "action": {"action": "none"},
-            "steps": []
+            "steps": [],
         }
 
     def _call_gemini(self, prompt_text: str, screenshot_bytes: bytes, gemini_key: str, attach_image: bool) -> dict | None:
@@ -175,7 +165,7 @@ class DiabloBrain:
             client = genai.Client(
                 api_key=gemini_key,
                 http_options=types.HttpOptions(
-                    client_args={"timeout": 7.0},
+                    client_args={"timeout": 6.0},
                     retry_options=types.HttpRetryOptions(attempts=1),
                 )
             )
@@ -207,7 +197,7 @@ class DiabloBrain:
                 cfg = types.GenerateContentConfig(
                     system_instruction=SYSTEM_PROMPT,
                     response_mime_type="application/json",
-                    temperature=0.25,
+                    temperature=0.2,
                     safety_settings=safety,
                 )
                 response = client.models.generate_content(
@@ -226,29 +216,41 @@ class DiabloBrain:
                 continue
 
         if transient_failures >= len(models_to_try):
-            # Short 45s cooldown so consecutive steps don't re-wait on overloaded Gemini endpoints
             self._gemini_cooldown_until = time.time() + 45.0
         return None
 
     def _call_groq(self, prompt_text: str, groq_key: str) -> dict | None:
         from openai import OpenAI
         try:
-            client = OpenAI(api_key=groq_key, base_url="https://api.groq.com/openai/v1", timeout=10.0)
+            client = OpenAI(
+                api_key=groq_key,
+                base_url="https://api.groq.com/openai/v1",
+                timeout=6.5,
+                max_retries=0,
+            )
             for m in GROQ_MODELS:
+                if time.time() < self._groq_cooldowns.get(m, 0.0):
+                    continue
                 try:
-                    resp = client.chat.completions.create(
-                        model=m,
-                        messages=[
+                    kwargs = {
+                        "model": m,
+                        "messages": [
                             {"role": "system", "content": SYSTEM_PROMPT},
                             {"role": "user", "content": prompt_text},
                         ],
-                        response_format={"type": "json_object"},
-                        temperature=0.3,
-                    )
+                        "temperature": 0.25,
+                    }
+                    if "qwen" in m:
+                        kwargs["response_format"] = {"type": "json_object"}
+                        kwargs["reasoning_effort"] = "low"
+                    resp = client.chat.completions.create(**kwargs)
                     if resp and resp.choices and resp.choices[0].message.content:
                         return self._parse_json(resp.choices[0].message.content)
                 except Exception as inner_e:
-                    print(f"[BRAIN] Groq {m} note: {inner_e}")
+                    err_s = str(inner_e)
+                    print(f"[BRAIN] Groq {m} note: {err_s[:90]}")
+                    if "429" in err_s or "rate limit" in err_s.lower():
+                        self._groq_cooldowns[m] = time.time() + 12.0
                     continue
         except Exception as e:
             print(f"[BRAIN] Groq API failed: {e}")
@@ -257,7 +259,7 @@ class DiabloBrain:
     def _call_deepseek(self, prompt_text: str, deepseek_key: str) -> dict | None:
         from openai import OpenAI
         try:
-            client = OpenAI(api_key=deepseek_key, base_url="https://api.deepseek.com", timeout=6.0)
+            client = OpenAI(api_key=deepseek_key, base_url="https://api.deepseek.com", timeout=5.0, max_retries=0)
             resp = client.chat.completions.create(
                 model="deepseek-chat",
                 messages=[
@@ -265,7 +267,7 @@ class DiabloBrain:
                     {"role": "user", "content": prompt_text},
                 ],
                 response_format={"type": "json_object"},
-                temperature=0.3,
+                temperature=0.25,
             )
             return self._parse_json(resp.choices[0].message.content)
         except Exception as e:
@@ -283,51 +285,48 @@ class DiabloBrain:
         provider, gemini_key, deepseek_key, groq_key = self._load_env()
         lang = detect_command_language(user_request)
         lang_rule = (
-            "HINDI (Reply naturally in Indian Hindi/Hinglish ONLY — no English echoing!)"
+            "HINDI (Reply naturally in Indian Hindi/Hinglish ONLY!)"
             if lang == "HINDI"
-            else "ENGLISH (Reply 100% in pure natural English ONLY — ZERO Hindi/Hinglish words allowed even if history had Hindi!)"
+            else "ENGLISH (Reply 100% in pure natural English ONLY — ZERO Hindi words!)"
         )
 
         prompt_text = (
-            f"=== CONTEXT & SELF-IMPROVING MEMORY ===\n{memory_context}\n\n"
-            f"=== LIVE PC TELEMETRY (REAL WINDOWS STATE) ===\n{system_snapshot or 'Not captured'}\n\n"
-            f"=== ACTIONS ALREADY EXECUTED IN THIS TASK ===\n{step_log or 'None yet (Step 1)'}\n\n"
-            f"=== CURRENT OPERATOR COMMAND ===\n{user_request}\n\n"
+            f"=== MEMORY ===\n{memory_context}\n\n"
+            f"=== LIVE PC TELEMETRY ===\n{system_snapshot or 'None'}\n\n"
+            f"=== ACTIONS TAKEN ===\n{step_log or 'None yet (Step 1)'}\n\n"
+            f"=== USER COMMAND ===\n{user_request}\n\n"
             f"[STRICT LANGUAGE LOCK]: {lang_rule}\n"
-            "Analyze the live PC telemetry, screenshot (if attached), and memory carefully. "
-            "If an app is missing on this PC, give logical options (Web or Download/Store). "
-            "If doing a multi-step UI task, verify foreground focus and set 'done': false until the final goal is truly completed. "
-            "Output ONE valid JSON decision."
+            "Decide the next accurate action or natural reply. Output ONE valid JSON object."
         )
 
-        attach_image = needs_screen_vision(user_request, step_log)
+        attach_image = needs_screen_image(user_request, step_log)
 
-        # 1. 18+ / uncensored commands -> Ultra-fast Groq execution
+        # 1. Uncensored / 18+ -> Groq instant
         if groq_key and is_unrestricted_request(user_request):
             res_groq = self._call_groq(prompt_text, groq_key)
             if res_groq:
                 return res_groq
 
-        # 2. Fast Text / Mechanical / Code queries -> Ultra-fast Groq LPU (sub-1s)
+        # 2. Fast Text / Step 1 App & Telemetry Decisions (~0.5s via Groq!)
         if not attach_image and groq_key:
             res_groq = self._call_groq(prompt_text, groq_key)
             if res_groq:
                 return res_groq
 
-        # 3. Vision & PC Automation -> Gemini with live screenshot + live PC telemetry
+        # 3. Multimodal Screen Vision (~1.7s via Gemini Vision)
         if gemini_key:
             res = self._call_gemini(prompt_text, screenshot_bytes, gemini_key, attach_image)
             if res:
                 return res
 
-        # 4. Failover -> Groq LPU + Live PC Telemetry
+        # 4. Instant Failover -> Groq LPU + Live Telemetry
         if groq_key:
             print("[BRAIN] Rapid failover to Groq LPU engine...")
             res_groq = self._call_groq(prompt_text, groq_key)
             if res_groq:
                 return res_groq
 
-        # 5. Final Failover -> DeepSeek
+        # 5. DeepSeek Fallback
         if deepseek_key:
             print("[BRAIN] Falling back to DeepSeek engine...")
             res_ds = self._call_deepseek(prompt_text, deepseek_key)

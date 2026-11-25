@@ -297,41 +297,34 @@ def inspect_app_status(target: str) -> dict:
 
 
 def get_system_snapshot(user_request: str = "") -> str:
-    """Builds concise live PC state (active window, open apps, installed chat/media apps, missing checks)."""
-    fg = get_foreground_window_title() or "Desktop / None"
-    open_wins = [title for _, title in list_open_windows()[:12]]
+    """Builds compact live PC telemetry (foreground window, open apps, missing/installed app checks)."""
+    fg = get_foreground_window_title() or "Desktop"
+    open_wins = [title[:40] for _, title in list_open_windows()[:6]]
     apps = _get_start_apps()
 
-    # Highlight installed communication, browser, and utility apps automatically
-    key_categories = []
-    for name in ("whatsapp", "telegram", "discord", "spotify", "instagram", "chrome", "brave", "edge", "visual studio code", "notepad"):
+    # Check common chat & media apps concisely
+    key_apps = []
+    for name in ("whatsapp", "telegram", "discord", "spotify", "instagram", "chrome", "brave", "notepad"):
         info = inspect_app_status(name)
-        status = "INSTALLED" if info["installed"] else "NOT INSTALLED"
-        key_categories.append(f"{name.title()}={status}")
+        key_apps.append(f"{name.title()}={'YES' if info['installed'] else 'NO'}")
 
-    # Also check any specific app mentioned in user request
     req_low = (user_request or "").lower()
-    mentioned_notes = []
+    mentioned = []
     for cand in ("whatsapp", "telegram", "discord", "spotify", "instagram", "netflix", "zoom", "slack", "youtube", "chatgpt", "vlc", "steam", "teams"):
         if cand in req_low:
             st = inspect_app_status(cand)
             if not st["installed"]:
-                opts = []
-                if st["web_url"]:
-                    opts.append(f"Web: {st['web_url']}")
-                if st["download_url"]:
-                    opts.append(f"Download: {st['download_url']}")
-                mentioned_notes.append(f"'{cand}' desktop app is MISSING on this PC ({', '.join(opts) or 'Web/Store search available'}).")
+                mentioned.append(f"{cand}=MISSING(web={st['web_url'] or 'search'},dl={st['download_url'] or 'Store'})")
             else:
-                mentioned_notes.append(f"'{cand}' IS installed (open={st['is_open']}).")
+                mentioned.append(f"{cand}=INSTALLED(open={st['is_open']})")
 
     lines = [
-        f"ACTIVE FOREGROUND WINDOW: {fg}",
-        f"OPEN WINDOWS: {', '.join(open_wins) if open_wins else 'None'}",
-        f"PC INSTALLED CHECK ({len(apps)} Start apps indexed): {', '.join(key_categories)}",
+        f"FG_WIN: {fg}",
+        f"OPEN_WINS: {', '.join(open_wins) if open_wins else 'None'}",
+        f"INSTALLED({len(apps)}): {', '.join(key_apps)}",
     ]
-    if mentioned_notes:
-        lines.append("TARGET APP DIAGNOSTIC: " + " | ".join(mentioned_notes))
+    if mentioned:
+        lines.append("TARGET_CHECK: " + " | ".join(mentioned))
     return "\n".join(lines)
 
 

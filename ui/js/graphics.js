@@ -3,14 +3,14 @@
      1. EASY CONFIG â€” Edit counts, blood drips, and face size
      ========================================================= */
   const CONFIG = {
-    SWORD_COUNT: 900,
+    SWORD_COUNT: 720,
     IDLE_SHAPES: ["DIABLO_TEXT", "VORTEX", "SPHERE", "WINGS"],
     HAND_SCALE_X: 16,
     HAND_SCALE_Y: 11,
     HAND_SCALE_Z: 10,
-    BLOOD_STREAKS: 22,
-    BLOOD_DROPS: 32,
-    FACE_SWORD_SCALE: 0.78
+    BLOOD_STREAKS: 18,
+    BLOOD_DROPS: 24,
+    FACE_SWORD_SCALE: 0.82
   };
 
   const HAND_BONES = [
@@ -56,7 +56,7 @@
   let bloodFrame = 0;
   function renderBloodBackground() {
     bloodFrame++;
-    if (bloodFrame % 2 !== 0) return; // Run at 30 FPS to save CPU
+    if (bloodFrame % 3 !== 0) return; // Smooth 20 FPS background to keep foreground 60 FPS effortless
 
     const w = bloodCanvas.width;
     const h = bloodCanvas.height;

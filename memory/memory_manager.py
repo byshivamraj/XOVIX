@@ -188,44 +188,36 @@ class MemoryManager:
         scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
         return [x[2] for x in scored[:limit]]
 
-    def get_full_memory_context(self, query: str = "", limit: int = 8) -> str:
-        sections = []
-        user = self.facts.get("user_name", "Operator")
-        sections.append(f"OPERATOR NAME: {user}")
-        sections.append(f"TOTAL COMMANDS STORED IN MEMORY: {len(self.commands_log)}")
+    def get_full_memory_context(self, query: str = "", limit: int = 4) -> str:
+        sections = [
+            f"OPERATOR: {self.facts.get('user_name', 'Operator')} (Cmds logged: {len(self.commands_log)})"
+        ]
 
         contacts = self.facts.get("contacts", {})
         if contacts:
-            contacts_list = ", ".join(f"{c.capitalize()} ({desc})" for c, desc in contacts.items())
-            sections.append(f"KNOWN CONTACTS & ALIASES: {contacts_list}")
+            sections.append("CONTACTS: " + ", ".join(f"{c.capitalize()}={d}" for c, d in contacts.items()))
 
         prefs = self.facts.get("preferences", {})
         if prefs:
-            prefs_list = ", ".join(f"{k}: {v}" for k, v in prefs.items())
-            sections.append(f"OPERATOR PREFERENCES: {prefs_list}")
+            sections.append("PREFS: " + ", ".join(f"{k}={v}" for k, v in prefs.items()))
 
         facts = self.facts.get("facts", [])
         if facts:
-            sections.append(f"LEARNED FACTS: {'; '.join(facts[-10:])}")
+            sections.append("FACTS: " + "; ".join(facts[-5:]))
 
         lessons = self.facts.get("lessons", [])
         if lessons:
-            sections.append("SELF-IMPROVED LESSONS:\n- " + "\n- ".join(lessons[-6:]))
+            sections.append("LESSONS: " + " | ".join(lessons[-3:]))
 
         if query:
-            matches = self.search_relevant_commands(query, limit=4)
+            matches = self.search_relevant_commands(query, limit=2)
             if matches:
-                rel_lines = []
-                for m in matches:
-                    st = " -> ".join(m.get("steps", [])[-2:]) if m.get("steps") else "chat"
-                    rel_lines.append(f"[{m.get('time')}] CMD: {m.get('command')} | STEPS: {st} | REPLY: {m.get('reply')}")
-                sections.append("RECALLED RELEVANT PAST COMMANDS:\n" + "\n".join(rel_lines))
+                rel = [f"'{m.get('command')}'->'{m.get('reply')}'" for m in matches]
+                sections.append("RECALLED: " + " ; ".join(rel))
 
         recent = self.history[-limit:]
         if recent:
-            conv = "\n".join(f"[{m['time']}] {m['role'].upper()}: {m['text']}" for m in recent)
-            sections.append(f"RECENT CONVERSATION:\n{conv}")
-        else:
-            sections.append("RECENT CONVERSATION: (Session starting now)")
+            conv = "\n".join(f"{m['role'].upper()}: {m['text']}" for m in recent)
+            sections.append(f"RECENT:\n{conv}")
 
-        return "\n\n".join(sections)
+        return "\n".join(sections)

@@ -10,103 +10,107 @@
       background: #08080a;
       color: #ff3344;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
-      padding: 16px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
-      height: 100vh;
+      gap: 12px;
+      height: 100dvh;
       overflow-y: auto;
     }
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-bottom: 10px;
+      padding-bottom: 8px;
       border-bottom: 1px solid rgba(255, 30, 50, 0.3);
     }
-    h1 { font-size: 1.1rem; letter-spacing: 2px; text-shadow: 0 0 10px rgba(255, 30, 50, 0.6); }
+    h1 { font-size: 1.05rem; letter-spacing: 2px; text-shadow: 0 0 10px rgba(255, 30, 50, 0.6); }
     .status-badge {
       font-size: 0.7rem;
-      padding: 3px 8px;
+      padding: 3px 9px;
       border: 1px solid #ff3344;
       border-radius: 12px;
-      background: rgba(255, 30, 50, 0.15);
+      background: rgba(255, 30, 50, 0.18);
       letter-spacing: 1px;
     }
     .hud-box {
-      background: rgba(20, 10, 12, 0.85);
+      background: rgba(20, 10, 12, 0.9);
       border: 1px solid rgba(255, 30, 50, 0.35);
       border-radius: 8px;
-      padding: 12px;
-      min-height: 52px;
+      padding: 10px 12px;
+      min-height: 48px;
       display: flex;
       align-items: center;
       justify-content: center;
       text-align: center;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       color: #fff;
-      box-shadow: inset 0 0 15px rgba(255, 20, 40, 0.15);
+      line-height: 1.35;
+      user-select: text;
+      -webkit-user-select: text;
     }
-    .cmd-group {
-      display: flex;
-      gap: 8px;
-    }
+    .cmd-group { display: flex; gap: 8px; }
     input[type="text"] {
       flex: 1;
-      background: rgba(15, 15, 18, 0.9);
-      border: 1px solid rgba(255, 30, 50, 0.4);
+      background: rgba(15, 15, 18, 0.95);
+      border: 1px solid rgba(255, 30, 50, 0.45);
       border-radius: 6px;
       color: #fff;
-      padding: 12px;
-      font-size: 0.9rem;
+      padding: 11px 12px;
+      font-size: 0.92rem;
       outline: none;
     }
     input[type="text"]:focus { border-color: #ff3344; box-shadow: 0 0 8px rgba(255, 30, 50, 0.4); }
     button {
-      background: rgba(255, 30, 50, 0.15);
+      background: rgba(255, 30, 50, 0.16);
       border: 1px solid #ff3344;
       color: #ff3344;
       font-weight: bold;
       border-radius: 6px;
-      padding: 10px 16px;
+      padding: 10px 14px;
       cursor: pointer;
       letter-spacing: 1px;
-      transition: all 0.15s ease;
+      touch-action: manipulation;
     }
     button:active { background: #ff3344; color: #000; }
     .btn-mic-large {
-      padding: 16px;
-      font-size: 1.05rem;
+      padding: 14px;
+      font-size: 1rem;
       border-radius: 8px;
       background: rgba(255, 30, 50, 0.25);
-      border: 1px solid #ff3344;
       color: #fff;
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 10px;
-      box-shadow: 0 0 15px rgba(255, 30, 50, 0.3);
+      gap: 8px;
     }
     .btn-mic-large.recording {
       background: #ff1a2a;
       color: #000;
-      animation: pulse 1s infinite alternate;
+      animation: pulse 0.9s infinite alternate;
     }
-    @keyframes pulse { from { opacity: 0.7; } to { opacity: 1; } }
+    @keyframes pulse { from { opacity: 0.72; } to { opacity: 1; } }
 
     .trackpad {
       flex: 1;
-      min-height: 180px;
+      min-height: 170px;
       background: rgba(12, 12, 16, 0.95);
-      border: 1px dashed rgba(255, 30, 50, 0.4);
-      border-radius: 8px;
+      border: 1px dashed rgba(255, 30, 50, 0.5);
+      border-radius: 10px;
       display: flex;
       align-items: center;
       justify-content: center;
-      color: rgba(255, 100, 100, 0.5);
-      font-size: 0.8rem;
+      text-align: center;
+      padding: 12px;
+      color: rgba(255, 130, 130, 0.65);
+      font-size: 0.78rem;
       letter-spacing: 1px;
       touch-action: none;
+    }
+    .click-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
     }
     .quick-grid {
       display: grid;
@@ -114,9 +118,8 @@
       gap: 8px;
     }
     .quick-grid button {
-      padding: 12px 6px;
-      font-size: 0.75rem;
-      border-radius: 6px;
+      padding: 11px 6px;
+      font-size: 0.74rem;
     }
   </style>
 </head>
@@ -128,15 +131,20 @@
 
   <div class="hud-box" id="hud-text">Diablo AI connected and ready.</div>
 
-  <button class="btn-mic-large" id="btn-voice">🎤 TAP & SPEAK COMMAND</button>
+  <button class="btn-mic-large" id="btn-voice" type="button">🎤 TAP & SPEAK COMMAND</button>
 
   <form class="cmd-group" id="cmd-form">
-    <input type="text" id="cmd-text" placeholder="Type command for Diablo..." autocomplete="off" />
+    <input type="text" id="cmd-text" placeholder="Message or command Diablo..." autocomplete="off" />
     <button type="submit">SEND</button>
   </form>
 
   <div class="trackpad" id="trackpad">
-    <span>TOUCHPAD: SWIPE TO MOVE CURSOR • TAP TO CLICK</span>
+    <span>TOUCHPAD: DRAG TO MOVE • TAP TO CLICK • 2-FINGER TAP = RIGHT CLICK</span>
+  </div>
+
+  <div class="click-row">
+    <button type="button" onclick="sendAction('click')">LEFT CLICK</button>
+    <button type="button" onclick="sendAction('right_click')">RIGHT CLICK</button>
   </div>
 
   <div class="quick-grid">
@@ -145,35 +153,42 @@
     <button type="button" onclick="sendAction('close_tab')">✖ CLOSE TAB</button>
     <button type="button" onclick="sendAction('minimize_all')">_ MINIMIZE</button>
     <button type="button" onclick="sendAction('close_window')">⏻ CLOSE APP</button>
-    <button type="button" onclick="sendAction('hotkey', {keys: ['enter']})">⏎ ENTER</button>
+    <button type="button" onclick="sendAction('press', {key: 'enter'})">⏎ ENTER</button>
   </div>
 
   <script>
     const hudText = document.getElementById("hud-text");
+    const connStatus = document.getElementById("conn-status");
     const cmdForm = document.getElementById("cmd-form");
     const cmdText = document.getElementById("cmd-text");
     const btnVoice = document.getElementById("btn-voice");
     const trackpad = document.getElementById("trackpad");
     let isRecording = false;
+    let isSendingCommand = false;
 
     async function sendCommand(text) {
-      if (!text || !text.trim()) return;
-      hudText.textContent = "YOU: " + text;
+      const clean = (text || "").trim();
+      if (!clean) return;
+      isSendingCommand = true;
+      hudText.textContent = "YOU: " + clean + " • Thinking...";
       try {
         const res = await fetch("/api/command", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ command: text.trim() })
+          body: JSON.stringify({ command: clean })
         });
         const data = await res.json();
         hudText.textContent = "DIABLO: " + (data.reply || "Done.");
+        connStatus.textContent = "ONLINE";
       } catch (err) {
-        hudText.textContent = "Error: Failed to reach Diablo on PC.";
+        hudText.textContent = "Failed to reach Diablo PC server.";
+        connStatus.textContent = "RETRY";
+      } finally {
+        isSendingCommand = false;
       }
     }
 
     async function sendAction(action, extra = {}) {
-      hudText.textContent = "Action: " + action;
       try {
         await fetch("/api/action", {
           method: "POST",
@@ -191,37 +206,93 @@
       sendCommand(val);
     });
 
-    // Touchpad mouse tracking
-    let lastX = 0, lastY = 0, touchStartTime = 0;
+    // Periodically sync HUD when idle so phone always reflects PC state
+    setInterval(async () => {
+      if (isSendingCommand) return;
+      try {
+        const r = await fetch("/api/status", { cache: "no-store" });
+        if (r.ok) {
+          const d = await r.json();
+          if (d && d.status) hudText.textContent = d.status;
+          connStatus.textContent = "ONLINE";
+        }
+      } catch (e) {
+        connStatus.textContent = "OFFLINE";
+      }
+    }, 2500);
+
+    // Coalesced zero-congestion trackpad engine (max 1 HTTP request in flight!)
+    let lastX = 0, lastY = 0;
+    let accumDx = 0, accumDy = 0;
+    let totalMoved = 0;
+    let touchStartTime = 0;
+    let maxTouches = 0;
+    let moveInFlight = false;
+
+    function flushMouseMove() {
+      if (moveInFlight) return;
+      const dx = Math.round(accumDx);
+      const dy = Math.round(accumDy);
+      if (dx === 0 && dy === 0) return;
+      accumDx -= dx;
+      accumDy -= dy;
+      moveInFlight = true;
+      fetch("/api/mouse_move", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dx, dy })
+      })
+        .catch(() => {})
+        .finally(() => {
+          moveInFlight = false;
+          if (Math.abs(accumDx) >= 1 || Math.abs(accumDy) >= 1) {
+            flushMouseMove();
+          }
+        });
+    }
+
     trackpad.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      maxTouches = Math.max(maxTouches, e.touches.length);
       if (e.touches.length === 1) {
         lastX = e.touches[0].clientX;
         lastY = e.touches[0].clientY;
+        totalMoved = 0;
         touchStartTime = Date.now();
       }
-    });
+    }, { passive: false });
 
     trackpad.addEventListener("touchmove", (e) => {
+      e.preventDefault();
       if (e.touches.length === 1) {
-        const dx = (e.touches[0].clientX - lastX) * 2.2;
-        const dy = (e.touches[0].clientY - lastY) * 2.2;
+        const rawDx = e.touches[0].clientX - lastX;
+        const rawDy = e.touches[0].clientY - lastY;
         lastX = e.touches[0].clientX;
         lastY = e.touches[0].clientY;
-        fetch("/api/mouse_move", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ dx: Math.round(dx), dy: Math.round(dy) })
-        }).catch(() => {});
+        totalMoved += Math.hypot(rawDx, rawDy);
+        // Smooth velocity gain for fast whole-screen sweep without shaking
+        const speed = Math.hypot(rawDx, rawDy);
+        const gain = speed > 14 ? 2.8 : (speed > 4 ? 2.1 : 1.5);
+        accumDx += rawDx * gain;
+        accumDy += rawDy * gain;
+        flushMouseMove();
       }
-    });
+    }, { passive: false });
 
     trackpad.addEventListener("touchend", (e) => {
-      if (Date.now() - touchStartTime < 250) {
-        sendAction("click");
+      e.preventDefault();
+      const elapsed = Date.now() - touchStartTime;
+      if (e.touches.length === 0) {
+        if (maxTouches >= 2 && totalMoved < 18 && elapsed < 320) {
+          sendAction("right_click");
+        } else if (maxTouches === 1 && totalMoved < 10 && elapsed < 260) {
+          sendAction("click");
+        }
+        maxTouches = 0;
+        totalMoved = 0;
       }
-    });
+    }, { passive: false });
 
-    // Voice recognition via mobile browser
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       const recognizer = new SpeechRecognition();

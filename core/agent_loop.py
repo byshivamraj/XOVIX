@@ -7,7 +7,12 @@ from control.os_actions import (
     get_system_snapshot,
 )
 from control.screen_vision import capture_screen_bytes
-from core.brain import DiabloBrain, detect_command_language, needs_screen_vision
+from core.brain import (
+    DiabloBrain,
+    detect_command_language,
+    needs_screen_image,
+    needs_system_telemetry,
+)
 from memory.memory_manager import MemoryManager
 
 
@@ -26,15 +31,12 @@ def parse_done_flag(decision: dict) -> bool:
 
 
 def has_unfulfilled_intent(req: str, step: int, step_log: list, act_type: str) -> bool:
-    """Prevents premature early-stop on multi-step commands unless AI intentionally asked user a question (action='none')."""
     if act_type in ("none", "") and step == 1:
-        # AI intentionally chose not to run an action (e.g. missing app question, chat, clarification)
         return False
 
     low = req.lower()
     joined_log = " ".join(step_log).lower()
 
-    # If target app turned out to be missing on PC, stop so AI can offer options gracefully
     if "missing_app:" in joined_log:
         return False
 
@@ -45,17 +47,14 @@ def has_unfulfilled_intent(req: str, step: int, step_log: list, act_type: str) -
     play_intent = any(re.search(rf"\b{w}\b", low) for w in ("play", "chalao", "sunao"))
     type_intent = any(re.search(rf"\b{w}\b", low) for w in ("type", "write", "likho", "code", "script"))
 
-    # If Step 1 just opened an app and user asked to do more inside it, NEVER exit on Step 1
     if act_type == "open_app" and (has_conjunction or message_intent or search_intent or play_intent or type_intent):
         return True
 
-    # If message intent was requested, make sure a message with enter or final send actually happened
     if message_intent and step < 5:
         has_sent = ("pressed enter" in joined_log) or ("and pressed enter" in joined_log)
         if not has_sent:
             return True
 
-    # If open + play/search was asked, confirm play/search typing or click occurred
     if (search_intent or app_open_intent) and play_intent and step < 4:
         has_played = any(w in joined_log for w in ("clicked", "pressed enter", "typed"))
         if not has_played:
@@ -65,7 +64,7 @@ def has_unfulfilled_intent(req: str, step: int, step_log: list, act_type: str) -
 
 
 class DiabloAgent:
-    def __init__(self, max_steps: int = 10):
+    def __init__(self, max_steps: int = 8):
         self.brain = DiabloBrain()
         self.memory = MemoryManager()
         self.max_steps = max_steps
@@ -77,9 +76,15 @@ class DiabloAgent:
 
         cmd_lang = detect_command_language(req)
         self.memory.add("user", req)
-        memory_ctx = self.memory.get_full_memory_context(query=req, limit=8)
+
+        # Auto-detect explicit user corrections so Diablo self-corrects and remembers
+        if any(w in req.lower() for w in ("wrong", "galat", "not that", "nahi", "actually ", "instead", "spelling is")):
+            recent_ctx = self.memory.get_recent_context(limit=3)
+            self.memory.add_lesson(f"Correction from operator: '{req}' (after: {recent_ctx.splitlines()[-2] if len(recent_ctx.splitlines()) >= 2 else ''})")
+
+        memory_ctx = self.memory.get_full_memory_context(query=req, limit=6)
         step_log = []
-        final_reply = "Task completed."
+        final_reply = "Done."
         active_target_app = ""
         task_success = True
 
@@ -88,12 +93,12 @@ class DiabloAgent:
                 status_callback(f"DIABLO: Step {step}...")
 
             joined_prev = "\n".join(step_log)
-            use_vision = needs_screen_vision(req, joined_prev)
+            use_telemetry = needs_system_telemetry(req, joined_prev)
+            use_image = needs_screen_image(req, joined_prev)
 
-            # Capture live PC telemetry (active foreground window, open windows, app availability)
-            sys_snapshot = get_system_snapshot(req) if use_vision else ""
+            sys_snapshot = get_system_snapshot(req) if use_telemetry else ""
 
-            if use_vision:
+            if use_image:
                 try:
                     img_bytes, sw, sh = capture_screen_bytes()
                 except Exception as e:
@@ -120,7 +125,6 @@ class DiabloAgent:
             if reply:
                 final_reply = reply
 
-            # Collect actions: either batch 'steps' or single 'action'
             actions_to_run = []
             raw_steps = decision.get("steps")
             if isinstance(raw_steps, list) and len(raw_steps) > 0:
@@ -134,6 +138,7 @@ class DiabloAgent:
 
             last_act_type = "none"
             missing_detected = False
+            needs_correction = False
 
             for act in actions_to_run:
                 act_type = str(act.get("action", "none")).lower().strip()
@@ -142,32 +147,36 @@ class DiabloAgent:
                 if act_type in ("open_app", "focus_window") and act.get("target"):
                     active_target_app = str(act.get("target")).strip()
 
-                # Focus protection: before typing/hotkeys inside a workflow, ensure DIABLO AI isn't stealing focus
+                # Auto-correct window focus before sending keystrokes/clicks to an app
                 if act_type in ("type", "hotkey", "press") and active_target_app:
                     fg = get_foreground_window_title().lower()
                     if "diablo" in fg or not fg:
-                        focus_window(active_target_app)
+                        focused = focus_window(active_target_app)
+                        if focused:
+                            self.memory.add_lesson(f"Auto-refocused '{active_target_app}' when focus drifted to '{fg or 'Desktop'}'.")
 
                 try:
                     result = execute_action(act, sw, sh)
                 except Exception as ex:
                     result = f"Action {act_type} error: {ex}"
                     task_success = False
+                    needs_correction = True
                     print(f"[ACTION WARN] {result}")
 
                 step_log.append(f"Step {step} ({act_type}): {result}")
                 if "missing_app:" in result.lower():
                     missing_detected = True
+                if "not found" in result.lower() or "failed" in result.lower():
+                    needs_correction = True
                 if status_callback:
                     status_callback(f"DIABLO: {result}")
 
                 if act_type in ("open_app", "open_url"):
-                    time.sleep(0.45)
+                    time.sleep(0.35)
                 elif act_type != "wait":
-                    time.sleep(0.18)
+                    time.sleep(0.15)
 
-            # If app was discovered missing during execution, re-consult brain once so it presents smart options cleanly
-            if missing_detected and step < self.max_steps:
+            if (missing_detected or needs_correction) and step < self.max_steps:
                 continue
 
             if has_unfulfilled_intent(req, step, step_log, last_act_type):
