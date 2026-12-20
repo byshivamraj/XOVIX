@@ -1,6 +1,6 @@
 (() => {
-  const THEME_LIST = ["abyss", "cyber", "obsidian", "emerald", "inferno"];
-  let currentTheme = "abyss";
+  const THEME_LIST = ["xovix", "astra", "nexus", "emerald", "plasma"];
+  let currentTheme = "xovix";
   let configLoaded = false;
   let isAuthenticated = false;
   let micEnabled = false;
@@ -43,17 +43,45 @@
 
   function showToast(p) {
     const stack = $("toast-stack"); if (!stack) return;
-    const el = document.createElement("div"); el.className = "toast";
-    el.innerHTML = `<strong>${esc(p.title || "DIABLO")}</strong><span>${esc(p.message || "")}</span>`;
-    stack.appendChild(el); setTimeout(() => el.remove(), 5000);
+    const kind = ["info", "warn", "error", "success", "reminder"].includes(p.kind) ? p.kind : "info";
+    const el = document.createElement("div"); el.className = `toast ${kind}`;
+    el.innerHTML = `<strong>${esc(p.title || "XOVIX")}</strong><span>${esc(p.message || "")}</span>`;
+    stack.appendChild(el); setTimeout(() => el.remove(), kind === "error" ? 6500 : 4500);
+  }
+
+  function formatEngineLabel(cfg) {
+    const prov = String((cfg && cfg.ai_provider) || "auto").toLowerCase();
+    const engs = [];
+    if (cfg && cfg.has_gemini) engs.push("GEMINI");
+    if (cfg && cfg.has_groq) engs.push("GROQ");
+    if (cfg && cfg.has_deepseek) engs.push("DEEPSEEK");
+    if (!engs.length) return "NO KEY";
+    if (prov !== "auto") return `${prov.toUpperCase()} (PRIMARY)`;
+    return engs.length >= 2 ? `AUTO (${engs.join("+")})` : engs[0];
+  }
+
+  async function refreshCameraList(selectedIdx) {
+    if (!api() || !api().list_cameras) return;
+    try {
+      const res = await api().list_cameras();
+      const sel = $("cfg-cam-index");
+      if (!sel || !res || !Array.isArray(res.cameras)) return;
+      const cur = String(selectedIdx !== undefined ? selectedIdx : sel.value || "0");
+      if (res.cameras.length > 0) {
+        sel.innerHTML = res.cameras.map((c) =>
+          `<option value="${c.index}">${esc(c.label || ("Camera " + c.index))}</option>`
+        ).join("");
+        sel.value = res.cameras.some((c) => String(c.index) === cur) ? cur : String(res.cameras[0].index);
+      }
+    } catch (e) {}
   }
 
   function applyTheme(name, persist = false) {
-    currentTheme = THEME_LIST.includes(name) ? name : "abyss";
+    currentTheme = THEME_LIST.includes(name) ? name : "xovix";
     document.body.setAttribute("data-theme", currentTheme);
-    window.DiabloGraphics && window.DiabloGraphics.setTheme(currentTheme);
+    window.XovixGraphics && window.XovixGraphics.setTheme(currentTheme);
     document.querySelectorAll("[data-theme-pick]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-theme-pick") === currentTheme));
-    try { localStorage.setItem("diablo_theme", currentTheme); } catch (e) {}
+    try { localStorage.setItem("xovix_theme", currentTheme); } catch (e) {}
     if (persist && api() && api().set_theme) {
       Promise.resolve(api().set_theme(currentTheme)).catch((err) => console.warn("set_theme failed", err));
     }
@@ -61,11 +89,11 @@
 
   document.querySelectorAll("[data-theme-pick]").forEach((b) => b.addEventListener("click", () => applyTheme(b.getAttribute("data-theme-pick"), true)));
   const STYLE_NAMES = {
-    abyss: "ABYSS (Gothic Left Dock)",
-    cyber: "CYBER (Sci-Fi Top Deck + Grid)",
-    obsidian: "OBSIDIAN (Luxury Gold Right Rail)",
-    emerald: "EMERALD (Matrix Hacker Terminal)",
-    inferno: "INFERNO (Tactical War-Room Deck)",
+    xovix: "XOVIX (Cyan-Violet Neural Slate)",
+    astra: "ASTRA (Sci-Fi Top Deck + Ice Grid)",
+    nexus: "NEXUS (Luxury Gold Right Rail)",
+    emerald: "EMERALD (Teal-Emerald Terminal HUD)",
+    plasma: "PLASMA (Indigo-Magenta Bottom Deck)",
   };
   $("btn-theme-cycle").addEventListener("click", () => {
     const next = THEME_LIST[(THEME_LIST.indexOf(currentTheme) + 1) % THEME_LIST.length];
@@ -76,7 +104,7 @@
   // Shape pills
   document.querySelectorAll("#shape-strip button[data-shape]").forEach((b) => {
     b.addEventListener("click", () => {
-      window.DiabloGraphics && window.DiabloGraphics.setShape(b.getAttribute("data-shape"));
+      window.XovixGraphics && window.XovixGraphics.setShape(b.getAttribute("data-shape"));
       document.querySelectorAll("#shape-strip button[data-shape]").forEach((x) => x.classList.toggle("active", x === b));
     });
   });
@@ -131,7 +159,7 @@
     try {
       const cfg = await api().get_user_config();
       configLoaded = true;
-      applyTheme(cfg.theme || "abyss", false);
+      applyTheme(cfg.theme || "xovix", false);
       updateAutostartBtn(!!cfg.autostart);
       updateWakeBtn(!!cfg.wake_only);
 
@@ -153,11 +181,8 @@
       $("login-groq-key").placeholder = cfg.has_groq ? "Saved ✓ (blank to keep)" : "gsk_... (recommended)";
       $("login-deepseek-key").placeholder = cfg.has_deepseek ? "Saved ✓ (blank to keep)" : "sk-... (optional)";
 
-      const engs = [];
-      if (cfg.has_gemini) engs.push("GEMINI");
-      if (cfg.has_groq) engs.push("GROQ");
-      if (cfg.has_deepseek) engs.push("DEEPSEEK");
-      $("tele-engine").textContent = engs.length ? engs.join("+") : "NO KEY";
+      $("tele-engine").textContent = formatEngineLabel(cfg);
+      refreshCameraList(cfg.camera_index || "0");
 
       if (cfg.username && cfg.has_keys) {
         if (cfg.has_password) {
@@ -173,7 +198,7 @@
   window.addEventListener("pywebviewready", checkSavedConfig);
   window.addEventListener("DOMContentLoaded", () => {
     try {
-      const cached = localStorage.getItem("diablo_theme");
+      const cached = localStorage.getItem("xovix_theme");
       if (cached && THEME_LIST.includes(cached)) applyTheme(cached, false);
     } catch (e) {}
     setTimeout(checkSavedConfig, 150);
@@ -220,16 +245,49 @@
       $("cfg-clear-pass").checked = false;
       updateWakeBtn(payload.wake_only);
       $("clear-pw-row").classList.toggle("hidden", !(res.config && res.config.has_password));
-      showToast({ title: "SAVED", message: res.message || "Settings updated." });
+      if (res.config) $("tele-engine").textContent = formatEngineLabel(res.config);
+      showToast({ title: "SAVED", message: res.message || "Settings updated.", kind: "success" });
+      if (res.cam_restarted) {
+        startCamFeed();
+      }
       finishUnlock(payload.username);
     } finally { btn.disabled = false; btn.textContent = "SAVE & CONTINUE"; }
   });
 
   $("btn-settings").addEventListener("click", () => {
     $("login-error").textContent = "";
+    $("cam-test-preview").classList.add("hidden");
     $("btn-login-cancel").classList.toggle("hidden", !isAuthenticated);
     loginOverlay.classList.remove("hidden");
+    refreshCameraList($("cfg-cam-index").value || "0");
   });
+  const testCamBtn = $("btn-test-cam");
+  if (testCamBtn) {
+    testCamBtn.addEventListener("click", async () => {
+      if (!api() || !api().test_camera) return;
+      const idx = Number($("cfg-cam-index").value || 0);
+      testCamBtn.disabled = true; testCamBtn.textContent = "...";
+      const box = $("cam-test-preview"), img = $("cam-test-img"), st = $("cam-test-status");
+      box.classList.remove("hidden");
+      st.textContent = `Testing Camera ${idx}...`;
+      try {
+        const r = await api().test_camera(idx);
+        if (r && r.ok) {
+          if (r.preview_data_url) img.src = r.preview_data_url;
+          st.textContent = `Camera ${idx} OK (${r.width}x${r.height})${r.note ? " — " + r.note : ""}`;
+          showToast({ title: "WEBCAM OK", message: `Camera ${idx} is working (${r.width}x${r.height}).`, kind: "success" });
+        } else {
+          img.removeAttribute("src");
+          st.textContent = (r && r.error) || `Camera ${idx} unavailable.`;
+          showToast({ title: "WEBCAM ERROR", message: st.textContent, kind: "error" });
+        }
+      } catch (err) {
+        st.textContent = "Webcam test failed.";
+      } finally {
+        testCamBtn.disabled = false; testCamBtn.textContent = "TEST";
+      }
+    });
+  }
   $("btn-login-cancel").addEventListener("click", () => isAuthenticated && loginOverlay.classList.add("hidden"));
   async function runVoiceTest(lang) {
     if (!api() || !api().test_voice) return;
@@ -267,7 +325,7 @@
   $("btn-wake").addEventListener("click", async () => {
     const res = await api().toggle_wake_only(!wakeOnly);
     updateWakeBtn(res && res.wake_only);
-    subtitle.textContent = wakeOnly ? 'Wake word ON — say "Diablo ..." before commands.' : "Wake word OFF — listening directly.";
+    subtitle.textContent = wakeOnly ? 'Wake word ON — say "Xovix ..." before commands.' : "Wake word OFF — listening directly.";
   });
 
   // PDF Guide (available on BOTH Account/Keys tab AND Voice & Style tab!)
@@ -350,16 +408,24 @@
     allAppsCache = st.apps || [];
     renderAppsList($("app-search").value);
     const rl = $("rem-list");
-    rl.innerHTML = (st.reminders || []).length
-      ? st.reminders.map((r) => `
-        <div class="hub-item" style="opacity:${r.done ? 0.5 : 1}">
+    const vm = st.virtual_mic || {};
+    const vmBanner = `<div class="remote-sub-note" style="margin-bottom:8px;border:1px solid rgba(110,190,255,0.22);padding:7px 10px;border-radius:8px;">
+      <strong>Voice/Call Mic:</strong> ${vm.has_virtual_mic ? "Live Ready (" + esc(vm.device_name) + ")" : "Audio Clip Mode (works now!) — install free VB-Audio Virtual Cable for live call speech."}
+    </div>`;
+    rl.innerHTML = vmBanner + ((st.reminders || []).length
+      ? st.reminders.map((r) => {
+          const rawSt = String(r.status || (r.done ? "completed" : "pending")).toUpperCase();
+          const stCol = rawSt === "FAILED" ? "#ff6b6b" : (rawSt === "RETRYING" || rawSt === "RUNNING" ? "#f5c451" : (rawSt === "COMPLETED" ? "#4be1a0" : "#6cc8ff"));
+          return `
+        <div class="hub-item" style="opacity:${r.done && rawSt === "COMPLETED" ? 0.6 : 1}">
           <div class="hub-item-meta">
-            <strong>${esc(r.title)} ${r.done ? "(DONE)" : ""}</strong>
-            <span>${esc(r.due_str)} • ${esc(r.repeat)}${r.command ? " • Auto: " + esc(r.command) : ""}</span>
+            <strong>${esc(r.title)} <span style="color:${stCol};font-size:10px;margin-left:4px">[${esc(rawSt)}]</span></strong>
+            <span>${esc(r.due_str)} • ${esc(r.repeat)}${r.command ? " • Auto: " + esc(r.command) : ""}${r.last_result ? " • " + esc(r.last_result) : ""}</span>
           </div>
           <button class="mini-pill-btn" data-del-rem="${esc(r.id)}">DEL</button>
-        </div>`).join("")
-      : `<div class="remote-sub-note">Nothing scheduled yet — just tell Diablo a time and task!</div>`;
+        </div>`;
+        }).join("")
+      : `<div class="remote-sub-note">Nothing scheduled yet — just tell XOVIX a time and task!</div>`);
     rl.querySelectorAll("[data-del-rem]").forEach((b) => b.addEventListener("click", async () => {
       await api().hub_delete_reminder(b.getAttribute("data-del-rem"));
       loadHubState();
@@ -407,7 +473,7 @@
       micEnabled = false; api() && api().toggle_mic_voice(false);
       if (micStream) micStream.getTracks().forEach((t) => t.stop());
       if (audioCtx) audioCtx.close().catch(() => {});
-      window.DiabloGraphics.setAudio(false, 0);
+      window.XovixGraphics.setAudio(false, 0);
       setBtnLabel("btn-mic", "MIC: OFF"); $("btn-mic").classList.remove("active");
       statePill.textContent = "READY"; return;
     }
@@ -426,9 +492,9 @@
         let sum = 0; for (let i = 0; i < data.length; i++) sum += data[i];
         const avg = sum / data.length; noiseFloor = noiseFloor * 0.96 + avg * 0.04;
         const now = performance.now();
-        if (avg > Math.max(16, noiseFloor + 8)) { lastSoundTime = now; window.DiabloGraphics.setAudio(true, Math.min(1, avg / 55)); }
-        else if (now - lastSoundTime < 900) window.DiabloGraphics.setAudio(true, Math.min(1, avg / 120));
-        else window.DiabloGraphics.setAudio(false, 0);
+        if (avg > Math.max(16, noiseFloor + 8)) { lastSoundTime = now; window.XovixGraphics.setAudio(true, Math.min(1, avg / 55)); }
+        else if (now - lastSoundTime < 900) window.XovixGraphics.setAudio(true, Math.min(1, avg / 120));
+        else window.XovixGraphics.setAudio(false, 0);
         requestAnimationFrame(loop);
       };
       loop();
@@ -461,7 +527,7 @@
             const r = await fetch("http://127.0.0.1:8765/api/hands", { cache: "no-store" });
             if (r.ok && handEnabled) {
               const d = await r.json();
-              window.DiabloGraphics.setHands(d.hands || [], !!d.closed, d.gesture || "STANDBY", d.face || []);
+              window.XovixGraphics.setHands(d.hands || [], !!d.closed, d.gesture || "STANDBY", d.face || []);
               $("cam-badge").textContent = d.gesture || "LIVE";
             }
           } catch (e) {}
@@ -472,11 +538,17 @@
   }
   async function toggleCursor() {
     if (!cursorEnabled) {
-      if (handEnabled) { handEnabled = false; setBtnLabel("btn-hand", "CAM: OFF"); $("btn-hand").classList.remove("active"); window.DiabloGraphics.setHands([], false, "STANDBY"); }
+      if (handEnabled) { handEnabled = false; setBtnLabel("btn-hand", "CAM: OFF"); $("btn-hand").classList.remove("active"); window.XovixGraphics.setHands([], false, "STANDBY"); }
       const r = await api().toggle_cursor(true);
-      if (!r || !r.active) { subtitle.textContent = (r && r.error) || "Webcam busy."; hideCamFeed(); return; }
+      if (!r || !r.active) {
+        const errMsg = (r && r.error) || "Webcam busy or unavailable.";
+        subtitle.textContent = errMsg;
+        showToast({ title: "AIR CURSOR", message: errMsg, kind: "error" });
+        hideCamFeed(); return;
+      }
       cursorEnabled = true; setBtnLabel("btn-cursor", "CURSOR: ON"); $("btn-cursor").classList.add("active");
       $("cam-status-text").textContent = "CURSOR"; $("cam-status-text").className = "status-online"; $("cam-badge").textContent = "AIR CURSOR";
+      subtitle.textContent = "Air Cursor ON — move palm/knuckles to steer, pinch thumb+index to click.";
       startCamFeed();
     } else {
       await api().toggle_cursor(false); cursorEnabled = false;
@@ -487,12 +559,18 @@
     if (!handEnabled) {
       if (cursorEnabled) { cursorEnabled = false; setBtnLabel("btn-cursor", "CURSOR: OFF"); $("btn-cursor").classList.remove("active"); }
       const r = await api().toggle_hand_cam(true);
-      if (!r || !r.active) { subtitle.textContent = (r && r.error) || "Webcam busy."; hideCamFeed(); return; }
+      if (!r || !r.active) {
+        const errMsg = (r && r.error) || "Webcam busy or unavailable.";
+        subtitle.textContent = errMsg;
+        showToast({ title: "HAND CAM", message: errMsg, kind: "error" });
+        hideCamFeed(); return;
+      }
       handEnabled = true; setBtnLabel("btn-hand", "CAM: ON"); $("btn-hand").classList.add("active");
       $("cam-status-text").textContent = "LIVE"; $("cam-status-text").className = "status-online";
+      subtitle.textContent = "Hand Cam ON — show 1 or 2 hands to shape the 3D blades.";
       startCamFeed(); pollHandsLoop();
     } else {
-      handEnabled = false; window.DiabloGraphics.setHands([], false, "STANDBY");
+      handEnabled = false; window.XovixGraphics.setHands([], false, "STANDBY");
       await api().toggle_hand_cam(false);
       setBtnLabel("btn-hand", "CAM: OFF"); $("btn-hand").classList.remove("active"); hideCamFeed();
     }
@@ -506,6 +584,7 @@
     e.preventDefault();
     const txt = $("cmd-input").value.trim(); if (!txt) return;
     $("cmd-input").value = ""; subtitle.textContent = `YOU: ${txt}`; statePill.textContent = "THINKING";
+    window.XovixGraphics && window.XovixGraphics.pulse && window.XovixGraphics.pulse(1.0);
     api() && api().handle_command(txt).catch(() => {});
   });
 
@@ -513,14 +592,14 @@
     if (e.key === "Escape") { pdfOverlay.classList.add("hidden"); phoneOverlay.classList.add("hidden"); hubOverlay.classList.add("hidden"); }
   });
 
-  window.diabloUI = {
+  window.xovixUI = {
     setSubtitle(msg) {
       subtitle.textContent = msg;
       if (msg.includes("Thinking")) statePill.textContent = "THINKING";
       else if (!micEnabled) statePill.textContent = "READY";
     },
     setSpeaking(active, level = 0.6) {
-      window.DiabloGraphics && window.DiabloGraphics.setAudio(active, level);
+      window.XovixGraphics && window.XovixGraphics.setAudio(active, level);
       statePill.textContent = active ? "SPEAKING" : (micEnabled ? "LISTENING" : "READY");
     },
     setTheme(t) { applyTheme(t, false); },
@@ -538,7 +617,7 @@
       if (!micEnabled) {
         if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
         if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
-        window.DiabloGraphics && window.DiabloGraphics.setAudio(false, 0);
+        window.XovixGraphics && window.XovixGraphics.setAudio(false, 0);
         statePill.textContent = "READY";
       } else {
         statePill.textContent = "LISTENING";

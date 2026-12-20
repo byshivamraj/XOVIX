@@ -7,8 +7,8 @@ from core.paths import get_app_dir
 
 BASE_DIR = get_app_dir()
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
-RUN_VALUE_NAMES = ("DiabloAI", "DIABLO AI", "Diablo AI", "DiabloAI.exe")
-STARTUP_FILENAMES = ("DiabloAI.vbs", "DiabloAI.lnk", "Diablo AI.vbs", "Diablo AI.lnk")
+RUN_VALUE_NAMES = ("Xovix", "XOVIX", "Xovix.exe", "DiabloAI", "DIABLO AI", "Diablo AI", "DiabloAI.exe")
+STARTUP_FILENAMES = ("Xovix.vbs", "Xovix.lnk", "DiabloAI.vbs", "DiabloAI.lnk", "Diablo AI.vbs", "Diablo AI.lnk")
 
 
 def get_startup_dir() -> str:
@@ -19,7 +19,7 @@ def get_startup_dir() -> str:
 
 
 def get_startup_vbs_path() -> str:
-    return os.path.join(get_startup_dir(), "DiabloAI.vbs")
+    return os.path.join(get_startup_dir(), "Xovix.vbs")
 
 
 def _get_registry_autostart_entries() -> list[str]:
@@ -34,7 +34,7 @@ def _get_registry_autostart_entries() -> list[str]:
                         i += 1
                         name_low = str(name).lower()
                         val_low = str(val).lower()
-                        if "diablo" in name_low or "diabloai" in val_low or "diablo_ai" in val_low:
+                        if any(tok in name_low or tok in val_low for tok in ("xovix", "diabloai", "diablo_ai", "diablo")):
                             found.append(str(name))
                     except OSError:
                         break
@@ -48,7 +48,8 @@ def _get_startup_files() -> list[str]:
     try:
         sdir = get_startup_dir()
         for fname in os.listdir(sdir):
-            if "diablo" in fname.lower():
+            fl = fname.lower()
+            if "xovix" in fl or "diablo" in fl:
                 found.append(os.path.join(sdir, fname))
     except OSError:
         pass
@@ -70,14 +71,14 @@ def is_autostart_enabled() -> bool:
 
 
 def _resolve_launch_target() -> tuple[str, str, str]:
-    """Returns (command, args, workdir) for current Diablo installation."""
+    """Returns (command, args, workdir) for current XOVIX installation."""
     if getattr(sys, "frozen", False):
         exe_path = os.path.abspath(sys.executable)
         return exe_path, "", os.path.dirname(exe_path)
 
-    root_exe = os.path.join(BASE_DIR, "DiabloAI.exe")
-    dist_exe = os.path.join(BASE_DIR, "dist", "DiabloAI.exe")
-    dist_sub_exe = os.path.join(BASE_DIR, "dist", "DiabloAI", "DiabloAI.exe")
+    root_exe = os.path.join(BASE_DIR, "Xovix.exe")
+    dist_exe = os.path.join(BASE_DIR, "dist", "Xovix.exe")
+    dist_sub_exe = os.path.join(BASE_DIR, "dist", "Xovix", "Xovix.exe")
     for cand in (root_exe, dist_exe, dist_sub_exe):
         if os.path.exists(cand):
             return cand, "", os.path.dirname(cand)
@@ -90,18 +91,15 @@ def _resolve_launch_target() -> tuple[str, str, str]:
 
 
 def enable_autostart() -> bool:
-    # Clean legacy duplicates first so only ONE canonical autostart entry exists
     disable_autostart(sync_env=False)
-
     cmd, args, workdir = _resolve_launch_target()
     reg_value = f'"{cmd}" {args}'.strip() if args else f'"{cmd}"'
     vbs_path = get_startup_vbs_path()
 
     ok = False
-    # Use HKCU Run key (standard Windows mechanism visible in Task Manager -> Startup apps!)
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
-            winreg.SetValueEx(key, "DiabloAI", 0, winreg.REG_SZ, reg_value)
+            winreg.SetValueEx(key, "Xovix", 0, winreg.REG_SZ, reg_value)
         ok = True
         print(f"[AUTOSTART] Enabled HKCU Run entry: {reg_value}")
     except Exception as e:
@@ -128,10 +126,8 @@ def enable_autostart() -> bool:
 
 
 def disable_autostart(sync_env: bool = True) -> bool:
-    """Removes ALL Diablo autostart entries: Registry Run keys, Startup folder files, and Task Scheduler."""
+    """Removes ALL XOVIX (and legacy DiabloAI) autostart entries from Registry, Startup folder, and Task Scheduler."""
     ok = True
-
-    # 1. Remove every Diablo-related value from HKCU Run
     entries = set(_get_registry_autostart_entries()) | set(RUN_VALUE_NAMES)
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
@@ -147,7 +143,6 @@ def disable_autostart(sync_env: bool = True) -> bool:
     except OSError:
         pass
 
-    # 2. Remove every Diablo-related file from Startup folder (.vbs, .lnk, etc.)
     files = set(_get_startup_files()) | {os.path.join(get_startup_dir(), f) for f in STARTUP_FILENAMES}
     for fpath in files:
         if os.path.exists(fpath):
@@ -158,16 +153,16 @@ def disable_autostart(sync_env: bool = True) -> bool:
                 print(f"[AUTOSTART WARN] Could not remove {fpath}: {e}")
                 ok = False
 
-    # 3. Also remove any legacy Scheduled Task named DiabloAI (ignore if missing)
-    try:
-        subprocess.run(
-            ["schtasks", "/Delete", "/TN", "DiabloAI", "/F"],
-            capture_output=True,
-            timeout=3,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except Exception:
-        pass
+    for tn in ("Xovix", "DiabloAI"):
+        try:
+            subprocess.run(
+                ["schtasks", "/Delete", "/TN", tn, "/F"],
+                capture_output=True,
+                timeout=3,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except Exception:
+            pass
 
     if sync_env:
         try:

@@ -1,7 +1,7 @@
 @echo off
-title DIABLO AI - First-Time Setup
+title XOVIX - First-Time Setup
 cd /d "%~dp0"
-echo === DIABLO AI SETUP ===
+echo === XOVIX SETUP ===
 if not exist "venv\Scripts\python.exe" (
     echo Creating Python virtual environment...
     python -m venv venv
@@ -16,8 +16,8 @@ call venv\Scripts\python.exe -m pip install --upgrade pip
 call venv\Scripts\python.exe -m pip install -r requirements.txt
 if not exist ".env" (
     copy ".env.example" ".env" >nul
-    echo Created .env from .env.example (enter your API key in the Diablo Settings popup!).
+    echo Created .env from .env.example (enter your API key in XOVIX Settings!).
 )
 echo.
-echo Setup complete! Run start_diablo.bat to launch DIABLO AI.
+echo Setup complete! Run start_xovix.bat to launch XOVIX.
 pause

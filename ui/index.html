@@ -3,22 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DIABLO AI</title>
+  <title>XOVIX</title>
+  <link rel="icon" type="image/png" href="assets/xovix_logo.png" />
   <link rel="stylesheet" href="css/style.css" />
   <script src="js/three.min.js"></script>
 </head>
-<body data-theme="abyss">
-  <div class="crt-scanlines"></div>
-  <canvas id="blood-canvas"></canvas>
-  <canvas id="diablo-canvas"></canvas>
+<body data-theme="xovix">
+  <div class="ambient-vignette"></div>
+  <canvas id="neural-canvas"></canvas>
+  <canvas id="xovix-canvas"></canvas>
 
-  <!-- Toast Stack -->
+  <!-- Toast Stack (positioned cleanly below top bar!) -->
   <div id="toast-stack" class="toast-stack"></div>
 
-  <!-- Optional Local Password Lock Screen (ONLY shown if user set a password!) -->
+  <!-- Optional Local Password Lock Screen -->
   <div id="lock-overlay" class="modal-overlay hidden" style="z-index:55;">
     <form id="lock-form" class="modal-card confirm-card">
-      <h2>DIABLO <span>LOCKED</span></h2>
+      <img src="assets/xovix_logo.png" alt="XOVIX" class="modal-logo" />
+      <h2>XOVIX <span>LOCKED</span></h2>
       <p class="modal-sub">ENTER YOUR USERNAME &amp; PASSWORD</p>
       <input type="text" id="lock-user" placeholder="Username" autocomplete="off" required />
       <input type="password" id="lock-pass" placeholder="Password" autocomplete="off" required />
@@ -39,11 +41,16 @@
     </div>
   </div>
 
-  <!-- Clean 2-Tab Setup / Settings Modal (NO Gmail lock!) -->
+  <!-- Setup / Settings Modal -->
   <div id="login-overlay" class="modal-overlay">
     <form id="login-form" class="modal-card settings-card">
-      <h2>DIABLO <span>SETTINGS</span></h2>
-      <p class="modal-sub">USERNAME + OPTIONAL PASSWORD • ANY 1 AI KEY WORKS</p>
+      <div class="modal-brand-row">
+        <img src="assets/xovix_logo.png" alt="XOVIX" class="modal-logo-sm" />
+        <div>
+          <h2>XOVIX <span>SETTINGS</span></h2>
+          <p class="modal-sub" style="text-align:left;">USERNAME + OPTIONAL PASSWORD • ANY 1 AI KEY WORKS</p>
+        </div>
+      </div>
 
       <div class="modal-tabs" id="settings-tabs">
         <button type="button" class="tab-btn active" data-stab="ai">ACCOUNT &amp; KEYS</button>
@@ -85,10 +92,10 @@
           <div>
             <label for="cfg-ai-provider">PRIMARY ENGINE</label>
             <select id="cfg-ai-provider">
-              <option value="auto">Auto (Fastest Failover)</option>
-              <option value="groq">Groq First</option>
-              <option value="gemini">Gemini First</option>
-              <option value="deepseek">DeepSeek First</option>
+              <option value="auto">Auto (All Keys • Genius Council)</option>
+              <option value="groq">Groq Only (+ Backup if Down)</option>
+              <option value="gemini">Gemini Only (+ Backup if Down)</option>
+              <option value="deepseek">DeepSeek Only (+ Backup if Down)</option>
             </select>
           </div>
         </div>
@@ -97,25 +104,32 @@
           <div>
             <label for="cfg-tone">TALKING STYLE</label>
             <select id="cfg-tone">
-              <option value="natural">Natural &amp; Normal</option>
-              <option value="casual">Casual Friendly</option>
-              <option value="short">Short &amp; Direct</option>
+              <option value="natural">Natural &amp; Polite (Balanced)</option>
+              <option value="casual">Casual Friendly (Chill Buddy)</option>
+              <option value="short">Short &amp; Direct (Max 6 Words)</option>
             </select>
           </div>
           <div>
             <label for="cfg-cam-index">WEBCAM</label>
-            <select id="cfg-cam-index">
-              <option value="0">Camera 0 (Default)</option>
-              <option value="1">Camera 1</option>
-              <option value="2">Camera 2</option>
-            </select>
+            <div class="cam-row">
+              <select id="cfg-cam-index">
+                <option value="0">Camera 0 (Default)</option>
+                <option value="1">Camera 1</option>
+                <option value="2">Camera 2</option>
+              </select>
+              <button type="button" id="btn-test-cam" class="secondary-btn compact-btn">TEST</button>
+            </div>
           </div>
+        </div>
+        <div id="cam-test-preview" class="cam-test-preview hidden">
+          <img id="cam-test-img" alt="Webcam Preview" />
+          <span id="cam-test-status"></span>
         </div>
 
         <div class="guide-banner">
           <div class="guide-banner-text">
             <strong>NEED API KEYS?</strong>
-            <span>Quick links &amp; PDF guide for Gemini, Groq &amp; DeepSeek (Gemini also gives free Studio Voice!).</span>
+            <span>Quick links &amp; PDF guide for Gemini, Groq &amp; DeepSeek (Gemini unlocks free Studio Voice!).</span>
           </div>
           <button type="button" id="btn-open-guide" class="guide-btn">PDF GUIDE</button>
         </div>
@@ -185,16 +199,16 @@
 
         <label class="checkbox-row" style="margin-top:4px;">
           <input type="checkbox" id="cfg-wake-only" />
-          <span>Require saying "Diablo" before voice commands (prevents accidental triggers)</span>
+          <span>Require saying "Xovix" before voice commands (prevents accidental triggers)</span>
         </label>
 
         <label style="margin-top:4px;">UI STYLE</label>
         <div class="theme-picker">
-          <button type="button" class="theme-swatch active" data-theme-pick="abyss">ABYSS</button>
-          <button type="button" class="theme-swatch" data-theme-pick="cyber">CYBER</button>
-          <button type="button" class="theme-swatch" data-theme-pick="obsidian">OBSIDIAN</button>
+          <button type="button" class="theme-swatch active" data-theme-pick="xovix">XOVIX</button>
+          <button type="button" class="theme-swatch" data-theme-pick="astra">ASTRA</button>
+          <button type="button" class="theme-swatch" data-theme-pick="nexus">NEXUS</button>
           <button type="button" class="theme-swatch" data-theme-pick="emerald">EMERALD</button>
-          <button type="button" class="theme-swatch" data-theme-pick="inferno">INFERNO</button>
+          <button type="button" class="theme-swatch" data-theme-pick="plasma">PLASMA</button>
         </div>
       </div>
 
@@ -225,8 +239,8 @@
           <div class="api-guide-head">
             <div>
               <strong>4. FREE STUDIO VOICE <span class="opt-tag">INCLUDED</span></strong>
-              <span class="api-fmt"><b>Gemini 3.8 TTS:</b> Automatically uses your Gemini key for expressive English, Hindi &amp; Hinglish voices (no extra signup!).</span>
-              <span class="api-fmt"><b>Edge-TTS:</b> Unlimited free backup with selectable Multilingual &amp; Hindi voices — works even with zero API keys.</span>
+              <span class="api-fmt"><b>Gemini 3.8 TTS:</b> Uses your Gemini key for expressive English, Hindi &amp; Hinglish voices (no extra signup).</span>
+              <span class="api-fmt"><b>Edge-TTS:</b> Unlimited free backup with selectable Multilingual &amp; Hindi voices.</span>
             </div>
             <button type="button" class="open-ext-btn" data-ext-url="https://aistudio.google.com/app/apikey">KEY ↗</button>
           </div>
@@ -264,13 +278,13 @@
     </div>
   </div>
 
-  <!-- Clean Trimmed HUB: ALL APPS (ON/OFF AI ACCESS) + SCHEDULED MEMORY + LEARNED BRAIN -->
+  <!-- APPS & MEMORY HUB -->
   <div id="hub-overlay" class="modal-overlay hidden">
     <div class="modal-card hub-card">
       <div class="pdf-header">
         <div>
           <h2>APPS &amp; <span>MEMORY</span></h2>
-          <p class="modal-sub" style="text-align:left;margin:0;">CONTROL WHICH APPS DIABLO CAN TOUCH • SCHEDULED TASKS • LEARNED BRAIN</p>
+          <p class="modal-sub" style="text-align:left;margin:0;">CONTROL WHICH APPS XOVIX CAN TOUCH • SCHEDULED TASKS • LEARNED BRAIN</p>
         </div>
         <button type="button" id="btn-close-hub" class="primary-btn compact-btn">CLOSE</button>
       </div>
@@ -282,24 +296,21 @@
       </div>
 
       <div class="hub-scroll">
-        <!-- ALL PC & OFFICIAL APPS WITH PER-APP ON/OFF SWITCH -->
         <div class="hub-pane active" data-hpane="apps">
           <div class="hub-form-row">
             <input id="app-search" placeholder="Search any installed app (WhatsApp, Chrome, Notepad...)" />
             <button type="button" id="btn-apps-allow-all" class="secondary-btn compact-btn">ALL ON</button>
             <button type="button" id="btn-apps-block-all" class="secondary-btn compact-btn">ALL OFF</button>
           </div>
-          <p id="apps-summary" class="remote-sub-note">Apps switched OFF cannot be opened or controlled by Diablo.</p>
+          <p id="apps-summary" class="remote-sub-note">Apps switched OFF cannot be opened or controlled by XOVIX.</p>
           <div id="apps-grid" class="apps-perm-list"></div>
         </div>
 
-        <!-- Scheduled Memory (just tell Diablo naturally — e.g. "at 6pm mail Rahul hi"!) -->
         <div class="hub-pane" data-hpane="reminders">
-          <p class="security-tip">Just tell Diablo normally — e.g. <b>"at 6pm open WhatsApp and message Rahul hi"</b> or <b>"tomorrow 9am remind me to call mom"</b>. Everything saved appears here and runs automatically on time.</p>
+          <p class="security-tip">Just tell XOVIX normally — e.g. <b>"tomorrow 6pm message Rahul hi"</b> or <b>"in 15 min remind me to call mom"</b>. Everything saved appears here and runs automatically on time.</p>
           <div id="rem-list" class="hub-list"></div>
         </div>
 
-        <!-- Learned Brain Inspector -->
         <div class="hub-pane" data-hpane="memory">
           <div class="hub-form-row" style="justify-content:space-between;">
             <span id="mem-summary" class="remote-sub-note">Loading...</span>
@@ -314,11 +325,13 @@
     </div>
   </div>
 
-  <!-- MINIMAL TOP BRAND PILL -->
+  <!-- SLEEK TOP BRAND BAR WITH ANIMATED XOVIX LOGO & EQUALIZER -->
   <header class="top-bar">
     <div class="top-left">
-      <span class="brand">DIABLO<span>AI</span></span>
+      <div class="logo-halo"><img src="assets/xovix_logo.png" alt="XOVIX" class="top-logo" /></div>
+      <span class="brand">XOV<span>IX</span></span>
       <span id="state-pill" class="state-pill">READY</span>
+      <div id="top-eq" class="top-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     </div>
     <div class="top-right-info">
       <span id="tele-operator" class="chip">GUEST</span>
@@ -326,13 +339,13 @@
     </div>
   </header>
 
-  <!-- BEAUTIFUL ANIMATED LEFT CONTROL BOX (All buttons cleanly organized here!) -->
+  <!-- FROSTED GLASS LEFT CONTROL DOCK -->
   <aside class="left-dock" id="left-dock">
     <div class="dock-section-title">VOICE &amp; VISION</div>
     <button id="btn-mic" class="dock-action voice" type="button">
       <span class="d-ico">🎤</span><span class="d-lbl">MIC: OFF</span><span class="d-dot"></span>
     </button>
-    <button id="btn-wake" class="dock-action wake" type="button" title="Require saying 'Diablo' before voice commands">
+    <button id="btn-wake" class="dock-action wake" type="button" title="Require saying 'Xovix' before voice commands">
       <span class="d-ico">👂</span><span class="d-lbl">WAKE: OFF</span><span class="d-dot"></span>
     </button>
     <button id="btn-hand" class="dock-action cam" type="button">
@@ -344,8 +357,8 @@
 
     <div class="dock-divider"></div>
     <div class="dock-section-title">WORKSPACE</div>
-    <button id="btn-mini" class="dock-action mini" type="button" title="Minimize to floating avatar">
-      <span class="d-ico">◱</span><span class="d-lbl">MINI AVATAR</span>
+    <button id="btn-mini" class="dock-action mini" type="button" title="Minimize to floating XOVIX logo avatar">
+      <span class="d-ico">◈</span><span class="d-lbl">MINI AVATAR</span>
     </button>
     <button id="btn-hub" class="dock-action apps" type="button">
       <span class="d-ico">▦</span><span class="d-lbl">APPS &amp; HUB</span><span id="hub-badge" class="badge hidden">0</span>
@@ -354,7 +367,7 @@
       <span class="d-ico">📱</span><span class="d-lbl">REMOTE</span>
     </button>
     <button id="btn-theme-cycle" class="dock-action style" type="button">
-      <span class="d-ico">🎨</span><span class="d-lbl">STYLE</span>
+      <span class="d-ico">◐</span><span class="d-lbl">STYLE</span>
     </button>
 
     <div class="dock-divider"></div>
@@ -370,7 +383,7 @@
     </button>
   </aside>
 
-  <!-- RIGHT CAMERA PANEL (Auto-slides open ONLY when CAM or CURSOR is ON!) -->
+  <!-- RIGHT HAND & CURSOR PANEL -->
   <aside class="right-cam-panel collapsed" id="right-cam-panel">
     <div class="panel-header">
       <span>HAND &amp; CURSOR</span>
@@ -382,33 +395,35 @@
       <span id="cam-badge" class="cam-badge">OFF</span>
     </div>
     <div class="gesture-guide" id="gesture-guide">
-      <p><b>1 Open:</b> Swords mimic hand</p>
-      <p><b>1 V (✌):</b> DNA • <b>👍:</b> Crown</p>
-      <p><b>1 🤘:</b> Sigil • <b>3 Fingers:</b> Shield</p>
-      <p><b>2 Open:</b> Water • <b>☝☝:</b> Cube + Face</p>
-      <p><b>2 V:</b> Vortex • <b>👌👌:</b> Orb • <b>✊:</b> Skull</p>
+      <p><b>1 Open:</b> Holo Hand • <b>☝:</b> Galaxy</p>
+      <p><b>✌:</b> DNA Helix • <b>👍:</b> Crown</p>
+      <p><b>👌:</b> Prism Core • <b>🤘:</b> Matrix Wave</p>
+      <p><b>3 Fingers:</b> Aegis Shield • <b>✊:</b> Core</p>
+      <p><b>2 Open:</b> Energy Flow • <b>☝☝:</b> Holo Cube</p>
+      <p><b>✌✌:</b> Vortex • <b>👌👌:</b> Plasma • <b>✊✊:</b> Nova</p>
     </div>
   </aside>
 
-  <!-- CLEAN BOTTOM AREA: ONLY SUBTITLE + 3D STRUCTURES + CHAT BAR! -->
+  <!-- BOTTOM HUD: SUBTITLE + 10 XOVIX 3D MODES + GRADIENT COMMAND BAR -->
   <div class="hud">
     <div class="hud-center-log">
-      <p id="ai-subtitle">Diablo is ready.</p>
+      <p id="ai-subtitle">XOVIX is ready.</p>
     </div>
     <div class="shape-strip" id="shape-strip">
-      <button type="button" data-shape="DEVIL_FACE" class="active">SKULL</button>
-      <button type="button" data-shape="DIABLO_TEXT">TEXT</button>
-      <button type="button" data-shape="VORTEX">VORTEX</button>
-      <button type="button" data-shape="SPHERE">ORB</button>
+      <button type="button" data-shape="CORE" class="active">CORE</button>
+      <button type="button" data-shape="XOVIX_TEXT">XOVIX</button>
+      <button type="button" data-shape="GALAXY">GALAXY</button>
+      <button type="button" data-shape="PRISM">PRISM</button>
       <button type="button" data-shape="WINGS">WINGS</button>
-      <button type="button" data-shape="DNA_HELIX">DNA</button>
+      <button type="button" data-shape="DNA_HELIX">HELIX</button>
       <button type="button" data-shape="CROWN_HALO">CROWN</button>
-      <button type="button" data-shape="INFERNO_SIGIL">SIGIL</button>
-      <button type="button" data-shape="MANDALA_SHIELD">SHIELD</button>
+      <button type="button" data-shape="MATRIX_WAVE">MATRIX</button>
+      <button type="button" data-shape="AEGIS_SHIELD">SHIELD</button>
+      <button type="button" data-shape="SUPERNOVA">NOVA</button>
     </div>
     <footer class="hud-bottom">
       <form id="cmd-form" class="cmd-bar">
-        <input type="text" id="cmd-input" placeholder="Talk or type anything (English / Hindi / Hinglish)..." autocomplete="off" />
+        <input type="text" id="cmd-input" placeholder="Talk or type anything to XOVIX (English / Hindi / Hinglish)..." autocomplete="off" />
         <button type="submit">SEND</button>
       </form>
     </footer>

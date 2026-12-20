@@ -21,7 +21,7 @@ _BLOCKED_FACT_FRAGMENTS = (
 _STOP_WORDS = {
     "open", "the", "and", "karo", "khol", "kholo", "please", "can", "you", "for",
     "with", "that", "this", "what", "how", "from", "into", "mera", "meri", "mere",
-    "just", "now", "are", "was", "have", "your", "diablo", "hey", "ok", "okay",
+    "just", "now", "are", "was", "have", "your", "xovix", "hey", "ok", "okay",
 }
 
 
@@ -191,7 +191,7 @@ class MemoryManager:
         fix_worked: str = "",
         root_cause: str = "",
     ) -> dict:
-        """Records a concrete, deduplicated mistake pattern so Diablo never repeats it."""
+        """Records a concrete, deduplicated mistake pattern so XOVIX never repeats it."""
         cmd = str(command or "").strip()[:180]
         err = str(error or "").strip()[:220]
         rule = str(avoid_rule or "").strip()[:240]
@@ -262,7 +262,7 @@ class MemoryManager:
                 self._save_json(FACTS_FILE, self.facts)
 
     def record_recipe(self, command: str, actions_trace: list[dict]):
-        """Stores a verified working multi-step/app action sequence so Diablo can reuse proven processes."""
+        """Stores a verified working multi-step/app action sequence so XOVIX can reuse proven processes."""
         cmd = str(command or "").strip()[:180]
         if not cmd or not actions_trace:
             return
@@ -338,7 +338,7 @@ class MemoryManager:
         return [x[2] for x in scored[:limit]]
 
     def get_relevant_mistakes(self, query: str, limit: int = 4) -> list[dict]:
-        """Ranks past mistakes relevant to the current command so Diablo proactively avoids them."""
+        """Ranks past mistakes relevant to the current command so XOVIX proactively avoids them."""
         with self._lock:
             mistakes = list(self.facts.get("mistakes", []))
         if not mistakes:
@@ -358,7 +358,7 @@ class MemoryManager:
         scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
         if scored:
             return [x[2] for x in scored[:limit]]
-        # Always remind Diablo of its 2 most frequent recent mistakes if none match specifically
+        # Always remind XOVIX of its 2 most frequent recent mistakes if none match specifically
         by_hits = sorted(mistakes, key=lambda x: (int(x.get("hits", 1)), x.get("last_seen", "")), reverse=True)
         return by_hits[:min(2, limit)]
 
@@ -505,7 +505,7 @@ class MemoryManager:
         return "\n".join(f"[{m['time']}] {m['role'].upper()}: {m['text']}" for m in recent)
 
     def record_workflow(self, app_name: str, goal: str, instruction: str, steps: list[dict] | None = None):
-        """Stores a permanent ask-once workflow taught by the user for (app, goal) so Diablo never asks again."""
+        """Stores a permanent ask-once workflow taught by the user for (app, goal) so XOVIX never asks again."""
         clean_app = (app_name or "general").strip()[:60]
         clean_goal = (goal or "").strip()[:160]
         clean_inst = (instruction or "").strip()[:260]

@@ -34,7 +34,7 @@ _STOP_WORDS = {
     "open", "click", "press", "tap", "hit", "the", "on", "in", "my", "to", "a", "an",
     "this", "that", "please", "and", "or", "is", "are", "for", "with", "of", "go", "see",
     "button", "icon", "option", "item", "menu", "tab", "window", "app", "karo", "kholo",
-    "khol", "dabao", "par", "mein", "pe", "bhai", "yaar", "diablo", "hey", "ok", "said",
+    "khol", "dabao", "par", "mein", "pe", "bhai", "yaar", "xovix", "hey", "ok", "said",
     "achieved", "our", "cheap", "chats", "channel", "channels",
 }
 
@@ -197,6 +197,97 @@ def warm_window_ui_cache(hwnd: int | None = None):
     threading.Thread(target=_job, daemon=True).start()
 
 
+def invalidate_ui_cache(hwnd: int | None = None):
+    """Clears cached UI element coordinates after clicks, typing, hotkeys, or tab changes."""
+    with _CACHE_LOCK:
+        if hwnd is None:
+            _WIN_CACHE.clear()
+        else:
+            target = int(hwnd)
+            for k in [k for k in _WIN_CACHE if k[0] == target]:
+                _WIN_CACHE.pop(k, None)
+
+
+_JUNK_UI_TERMS = (
+    "subtitles", "closed captions", "captions unavailable", "miniplayer",
+    "theater mode", "picture-in-picture", "more actions", "share", "save to",
+    "download", "clip", "dislike", "subscribe", "auto-play", "autoplay",
+    "playback speed", "quality", "annotation", "full screen", "fullscreen",
+    "mute", "unmute", "volume", "new tab", "minimize", "maximize", "close",
+    "voice search", "search with your voice", "create", "notifications",
+)
+
+
+def is_junk_ui_target(label: str, user_goal: str = "") -> bool:
+    """True when a UI button label is an unrelated player/chrome control the user did NOT ask for."""
+    low = (label or "").lower().strip()
+    if not low:
+        return False
+    goal = (user_goal or "").lower()
+    for term in _JUNK_UI_TERMS:
+        if term in low:
+            # Allow if the user explicitly asked for that control (e.g. "turn on captions", "mute", "new tab", "close")
+            key_words = term.split()
+            if any(re.search(rf"\b{re.escape(w)}\b", goal) for w in key_words if len(w) >= 4):
+                return False
+            if term == "mute" and any(w in goal for w in ("mute", "silent", "chup")):
+                return False
+            if term in ("volume", "mute", "unmute") and any(w in goal for w in ("volume", "sound", "awaz", "aawaz", "quiet", "loud")):
+                return False
+            if term == "new tab" and "new tab" in goal:
+                return False
+            return True
+    return False
+
+
+def detect_active_section(ui_info: dict, fg_title: str = "") -> str:
+    """Summarizes which app sub-section/pane is currently open so XOVIX avoids acting in the wrong tab/pane."""
+    title = (fg_title or (ui_info or {}).get("title") or "").strip()
+    tl = title.lower()
+    els = (ui_info or {}).get("elements") or []
+    names_low = [str(e.get("name") or "").lower() for e in els[:80]]
+    joined = " | ".join(names_low)
+
+    if "youtube" in tl:
+        if any(k in joined for k in ("skip ad", "pause (k)", "play (k)", "seek slider")):
+            return "YouTube Video Player (Watch Page)"
+        if "search filters" in joined or "filters" in names_low:
+            return "YouTube Search Results Page (NO video playing yet)"
+        if "home" in names_low and "subscriptions" in names_low:
+            return "YouTube Home Feed"
+        return "YouTube Page"
+    if "whatsapp" in tl:
+        hints = []
+        if any("archived" in n and e.get("y", 999) < 210 for e, n in zip(els[:80], names_low)):
+            hints.append("Archived Pane Open")
+        if any(n in ("settings", "profile") and e.get("y", 999) < 200 for e, n in zip(els[:80], names_low)):
+            hints.append("Settings/Profile View")
+        if "type a message" in joined:
+            # Find likely chat header near top middle (x 260..820, y < 140)
+            hdrs = [
+                str(e.get("name") or "").strip()
+                for e in els[:80]
+                if 260 <= int(e.get("x", 0)) <= 820 and int(e.get("y", 999)) <= 145
+                and str(e.get("name") or "").strip().lower() not in ("", "search", "video call", "voice call", "call", "menu", "more options", "profile details", "click here for contact info")
+            ]
+            if hdrs:
+                hints.append(f"Open Chat='{hdrs[0][:34]}'")
+            else:
+                hints.append("Chat View Open")
+        if "search or start a new chat" in joined:
+            hints.append("Chats Sidebar Visible")
+        return "WhatsApp (" + (", ".join(hints) if hints else "Main Window") + ")"
+    if "discord" in tl:
+        if title.startswith("#") or " #" in title:
+            return f"Discord Server Channel ({title[:40]})"
+        if title.startswith("@") or " @" in title:
+            return f"Discord DM ({title[:40]})"
+        return f"Discord ({title[:40]})"
+    if any(b in tl for b in ("brave", "chrome", "edge", "firefox")):
+        return f"Browser Tab: '{title[:52]}'"
+    return title[:55] or "Desktop"
+
+
 def read_window_elements(
     hwnd: int | None = None,
     query: str = "",
@@ -274,7 +365,7 @@ def find_and_click_element(target_name: str, hwnd: int | None = None, double_cli
     tgt = (target_name or "").strip()
     if not tgt:
         return "FAILED: click_element requires 'target' button/label name."
-    info = read_window_elements(hwnd=hwnd, query=tgt, max_items=120, ttl_sec=35.0)
+    info = read_window_elements(hwnd=hwnd, query=tgt, max_items=120, ttl_sec=6.0)
     if not info.get("elements"):
         return f"FAILED: No readable UI elements found for '{tgt}' (use live screenshot click instead)."
 

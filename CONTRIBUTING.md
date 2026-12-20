@@ -1,14 +1,14 @@
-# Contributing to Diablo AI
+# Contributing to XOVIX
 
-Thanks for helping improve **Diablo AI**!
+Thanks for helping improve **XOVIX**!
 
 ## Local Setup
 
 ```powershell
-git clone https://github.com/byshivamraj/DIABLO_AI.git
-cd DIABLO_AI
+git clone https://github.com/byshivamraj/XOVIX.git
+cd XOVIX
 .\setup.bat
-.\start_diablo.bat
+.\start_xovix.bat
 ```
 
 ## Before Opening a Pull Request

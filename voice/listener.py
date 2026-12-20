@@ -5,12 +5,13 @@ import re
 import threading
 import time
 import wave
+import numpy as np
 import speech_recognition as sr
 from core.env_store import load_env_dict
 
 INTERRUPT_KEYWORDS = {"stop", "wait", "cancel", "ruko", "bas", "chup", "band", "abort"}
 WAKE_RE = re.compile(
-    r"(?:\b(?:hey|ok|okay|yo|hi|hello|sun|oye)\s+)?(?:\b(?:diablo|dyablo|diabolo|diavelo|deablo|diable|diavlo|diyablo|dablo)\b|डायब्लो|दियाब्लो|डियाब्लो)",
+    r"(?:\b(?:hey|ok|okay|yo|hi|hello|sun|oye)\s+)?(?:\b(?:xovix|zovix|xobix|sovix|eksovix|zoviks|xovics|exovix|xovis|xovik|zovik)\b|ज़ोविक्स|एक्सोविक्स|जोविक्स|क्सोविक्स)",
     re.IGNORECASE,
 )
 MUSIC_ALLOWED_INTENTS = (
@@ -48,31 +49,92 @@ def _pcm_rms(chunk: bytes) -> float:
         return 0.0
 
 
-def _normalize_pcm_wav(raw_pcm: bytes, sample_rate: int = 16000) -> bytes:
-    """Boosts quiet mic audio cleanly (max 6x gain) before Whisper STT so Indian/Hinglish words are crystal clear."""
+def _get_native_mic_rate() -> int:
+    """Queries the Windows default mic's real sample rate (e.g. 44100/48000 Hz) to avoid ugly MME decimation."""
+    try:
+        import pyaudio
+        pa = pyaudio.PyAudio()
+        try:
+            info = pa.get_default_input_device_info()
+            sr_val = int(round(float(info.get("defaultSampleRate", 16000) or 16000)))
+            if 8000 <= sr_val <= 96000:
+                return sr_val
+        finally:
+            pa.terminate()
+    except Exception:
+        pass
+    return 16000
+
+
+def _enhance_speech_pcm(raw_pcm: bytes, in_rate: int, out_rate: int = 16000, media_active: bool = False) -> bytes:
+    """NumPy voice-clarity filter: FFT bandpass cuts music bass (<130Hz) & hiss (>4200Hz) + clean resample to 16kHz."""
+    if not raw_pcm or len(raw_pcm) < 4:
+        return raw_pcm
+    try:
+        trimmed = raw_pcm[: len(raw_pcm) - (len(raw_pcm) % 2)]
+        x = np.frombuffer(trimmed, dtype=np.int16).astype(np.float32)
+        if x.size < 256:
+            return raw_pcm
+        # Remove DC offset
+        x -= float(np.mean(x))
+        # Real FFT speech bandpass (stronger bass cut during music playback to suppress beats!)
+        n = x.size
+        spec = np.fft.rfft(x)
+        freqs = np.fft.rfftfreq(n, d=1.0 / float(max(8000, in_rate)))
+        low_cut = 185.0 if media_active else 120.0
+        high_cut = 4200.0
+        mask = np.ones_like(freqs, dtype=np.float32)
+        # Smooth cosine roll-off so there is zero metallic ringing
+        low_band = freqs < low_cut
+        mask[low_band] = 0.0
+        trans_lo = (freqs >= low_cut) & (freqs < low_cut + 80.0)
+        mask[trans_lo] = 0.5 - 0.5 * np.cos(np.pi * (freqs[trans_lo] - low_cut) / 80.0)
+        high_band = freqs > high_cut + 600.0
+        mask[high_band] = 0.0
+        trans_hi = (freqs > high_cut) & (freqs <= high_cut + 600.0)
+        mask[trans_hi] = 0.5 + 0.5 * np.cos(np.pi * (freqs[trans_hi] - high_cut) / 600.0)
+        y = np.fft.irfft(spec * mask, n=n).astype(np.float32)
+
+        # Clean linear resample after anti-aliasing low-pass above 4200Hz
+        if in_rate != out_rate and in_rate > 0:
+            out_n = max(1, int(round(y.size * (float(out_rate) / float(in_rate)))))
+            src_idx = np.linspace(0.0, float(y.size - 1), out_n, dtype=np.float32)
+            y = np.interp(src_idx, np.arange(y.size, dtype=np.float32), y).astype(np.float32)
+
+        # Gentle speech pre-emphasis boosts consonants ("low volume", "louder", "play", "close")
+        y[1:] = y[1:] - 0.18 * y[:-1]
+        y = np.clip(y, -32767.0, 32767.0)
+        return y.astype(np.int16).tobytes()
+    except Exception:
+        return raw_pcm
+
+
+def _normalize_pcm_wav(raw_pcm: bytes, sample_rate: int = 16000, media_active: bool = False) -> bytes:
+    """Voice-band filtered + gentle peak normalized WAV (max 3.5x gain so hiss never distorts Intel arrays!)."""
+    filtered_pcm = _enhance_speech_pcm(raw_pcm, in_rate=sample_rate, out_rate=16000, media_active=media_active)
     try:
         samples = array("h")
-        samples.frombytes(raw_pcm[: len(raw_pcm) - (len(raw_pcm) % 2)])
+        samples.frombytes(filtered_pcm[: len(filtered_pcm) - (len(filtered_pcm) % 2)])
         if samples:
             peak = max(abs(min(samples)), abs(max(samples)))
-            if 180 <= peak < 18000:
-                gain = min(6.0, 22500.0 / float(peak))
+            if 240 <= peak < 16000:
+                gain = min(3.5, 20000.0 / float(peak))
                 samples = array("h", (max(-32767, min(32767, int(s * gain))) for s in samples))
-                raw_pcm = samples.tobytes()
+                filtered_pcm = samples.tobytes()
     except Exception:
         pass
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(raw_pcm)
+        wf.setframerate(16000)
+        wf.writeframes(filtered_pcm)
     return buf.getvalue()
 
 
 def _audio_has_real_speech(raw_pcm: bytes, sample_rate: int, ambient_rms: float, media_active: bool = False) -> bool:
-    """Strict local VAD in quiet rooms; relaxed enough during songs so 'Diablo' still reaches Whisper."""
-    if not raw_pcm or len(raw_pcm) < int(sample_rate * 2 * 0.28):
+    """Balanced local VAD: skips short coughs/taps (<0.32s) while catching normal quiet speech."""
+    if not raw_pcm or len(raw_pcm) < int(sample_rate * 2 * 0.32):
         return False
     step = max(640, int(sample_rate * 2 * 0.05))
     chunks = [_pcm_rms(raw_pcm[i : i + step]) for i in range(0, len(raw_pcm) - step + 1, step)]
@@ -80,10 +142,10 @@ def _audio_has_real_speech(raw_pcm: bytes, sample_rate: int, ambient_rms: float,
         return False
     peak_rms = max(chunks)
     if media_active:
-        return peak_rms >= 290.0 and sum(1 for r in chunks if r >= 200.0) >= 3
-    min_frame = max(460.0, ambient_rms * 2.1)
+        return peak_rms >= 260.0 and sum(1 for r in chunks if r >= 180.0) >= 2
+    min_frame = max(290.0, ambient_rms * 1.65)
     active_frames = sum(1 for r in chunks if r >= min_frame)
-    return peak_rms >= min_frame * 1.10 and active_frames >= 2
+    return peak_rms >= min_frame * 1.05 and active_frames >= 2
 
 
 class _BargeInStream:
@@ -127,22 +189,22 @@ class _BargeInStream:
             self.ambient_rms = self.ambient_rms * 0.94 + rms * 0.06
 
         if (speaking or busy) and self._on_barge_in:
-            # Skip tiny 0.28s speaker attack pop; then stop Diablo immediately when user talks!
-            if speaking and (now - self._speak_started_at) < 0.28:
+            # Skip 0.42s speaker attack pop; require clearer sustained voice so noise doesn't cut XOVIX mid-reply!
+            if speaking and (now - self._speak_started_at) < 0.42:
                 self._loud_streak = 0
                 return data
             trigger_lvl = (
-                max(base_energy * 1.55, self.ambient_rms * 2.6, 680.0)
+                max(base_energy * 2.0, self.ambient_rms * 3.0, 850.0)
                 if speaking
                 else (
-                    max(base_energy * 1.75, self.ambient_rms * 2.8, 740.0)
+                    max(base_energy * 2.1, self.ambient_rms * 3.1, 900.0)
                     if media_playing
-                    else max(base_energy * 1.35, self.ambient_rms * 2.3, 560.0)
+                    else max(base_energy * 1.65, self.ambient_rms * 2.6, 720.0)
                 )
             )
             if rms > trigger_lvl:
                 self._loud_streak += 1
-                if self._loud_streak >= 3 and (now - self._last_trigger) > 0.65:
+                if self._loud_streak >= 4 and (now - self._last_trigger) > 0.95:
                     self._last_trigger = now
                     self._loud_streak = 0
                     try:
@@ -159,7 +221,7 @@ class _BargeInStream:
         return self._inner.close()
 
 
-class DiabloListener:
+class XovixListener:
     def __init__(
         self,
         on_heard,
@@ -227,26 +289,34 @@ class DiabloListener:
             return ""
         client = self._get_groq_client()
         if client is not None:
-            try:
-                buf = io.BytesIO(audio_bytes)
-                buf.name = filename
-                res = client.audio.transcriptions.create(
-                    model="whisper-large-v3",
-                    file=buf,
-                    temperature=0.0,
-                    prompt="Diablo, hey Diablo, open, close, YouTube, WhatsApp, Discord, Chrome, Brave, SKlauncher, Antigravity, Bhojpuri, Hindi song, volume, pause, stop, mute.",
-                )
-                txt = (getattr(res, "text", "") or "").strip()
-                if txt.lower().strip(" .,!?") in WHISPER_NOISE_PHRASES:
-                    return ""
-                return txt
-            except Exception as e:
-                print(f"[STT WHISPER NOTE] {str(e)[:80]}")
+            for wm in ("whisper-large-v3", "whisper-large-v3-turbo"):
+                try:
+                    buf = io.BytesIO(audio_bytes)
+                    buf.name = filename
+                    res = client.audio.transcriptions.create(
+                        model=wm,
+                        file=buf,
+                        temperature=0.0,
+                        prompt=(
+                            "Xovix. Low volume, high volume, lower the volume, raise the volume, louder, quieter, "
+                            "lower the sound, mute, unmute, pause, play, stop, resume, next song, close, open. "
+                            "Open YouTube and play Hindi songs in low volume. "
+                            "WhatsApp, Discord, Brave, Chrome, archived chats, settings, Bhaijan, Rahul. "
+                            "Schedule, remind me at 2:25 AM, at 6:30 PM, at 11:55."
+                        ),
+                    )
+                    txt = (getattr(res, "text", "") or "").strip()
+                    if txt.lower().strip(" .,!?") in WHISPER_NOISE_PHRASES:
+                        return ""
+                    return txt
+                except Exception as e:
+                    print(f"[STT {wm} NOTE] {str(e)[:80]}")
         return ""
 
-    def _transcribe_audio(self, recognizer: sr.Recognizer, audio: sr.AudioData) -> str:
-        raw_pcm = audio.get_raw_data(convert_rate=16000, convert_width=2)
-        wav_bytes = _normalize_pcm_wav(raw_pcm, sample_rate=16000)
+    def _transcribe_audio(self, recognizer: sr.Recognizer, audio: sr.AudioData, media_active: bool = False) -> str:
+        src_rate = int(getattr(audio, "sample_rate", 16000) or 16000)
+        raw_native = audio.get_raw_data(convert_rate=src_rate, convert_width=2)
+        wav_bytes = _normalize_pcm_wav(raw_native, sample_rate=src_rate, media_active=media_active)
         txt = self.transcribe_bytes(wav_bytes, filename="voice.wav")
         if txt:
             return txt
@@ -299,7 +369,7 @@ class DiabloListener:
 
         has_wake, tail = extract_after_wake(clean)
         if has_wake:
-            # Song lyrics BEFORE "Diablo" were already stripped by extract_after_wake()!
+            # Song lyrics BEFORE "Xovix" were already stripped by extract_after_wake()!
             if len(tail) >= 2 and tail.lower().strip(" .,!?") not in WHISPER_NOISE_PHRASES:
                 return True, tail
             return True, ""
@@ -325,22 +395,29 @@ class DiabloListener:
 
     def _loop(self):
         recognizer = sr.Recognizer()
-        recognizer.energy_threshold = 440
+        recognizer.energy_threshold = 340
         recognizer.dynamic_energy_threshold = False
-        recognizer.pause_threshold = 0.42
-        recognizer.phrase_threshold = 0.14
-        recognizer.non_speaking_duration = 0.16
+        # 0.95s pause lets humans breathe mid-sentence without chopping 'open' and 'WhatsApp' into 2 commands!
+        recognizer.pause_threshold = 0.95
+        recognizer.phrase_threshold = 0.20
+        recognizer.non_speaking_duration = 0.38
 
+        native_rate = _get_native_mic_rate()
         retries = 0
         while self.running and retries < 3:
             try:
-                with sr.Microphone(sample_rate=16000) as source:
+                # Open mic at native rate (e.g. 44100/48000Hz) so Windows doesn't garble audio via MME resampling!
+                try:
+                    mic = sr.Microphone(sample_rate=native_rate)
+                except Exception:
+                    mic = sr.Microphone(sample_rate=16000)
+                with mic as source:
                     retries = 0
                     media_at_start = self._is_media_playing_now()
-                    recognizer.adjust_for_ambient_noise(source, duration=0.5)
-                    # Don't let music playing at startup lock mic threshold deaf!
-                    max_init = 820.0 if media_at_start else 1400.0
-                    recognizer.energy_threshold = max(420.0, min(max_init, recognizer.energy_threshold * 1.25))
+                    recognizer.adjust_for_ambient_noise(source, duration=0.45)
+                    # Cap threshold so noisy rooms or music never make XOVIX deaf!
+                    max_init = 720.0 if media_at_start else 960.0
+                    recognizer.energy_threshold = max(300.0, min(max_init, recognizer.energy_threshold * 1.15))
                     barge_stream = _BargeInStream(
                         source.stream,
                         is_speaking_fn=self.is_speaking_fn,
@@ -351,7 +428,7 @@ class DiabloListener:
                     )
                     barge_stream.ambient_rms = max(140.0, min(460.0, recognizer.energy_threshold * 0.45))
                     source.stream = barge_stream
-                    print(f"[MIC] Active threshold={recognizer.energy_threshold:.0f}, wake_only={self.wake_only}, media_at_start={media_at_start}")
+                    print(f"[MIC] Active rate={source.SAMPLE_RATE}Hz threshold={recognizer.energy_threshold:.0f}, wake_only={self.wake_only}, media_at_start={media_at_start}")
 
                     while self.running:
                         try:
@@ -366,17 +443,17 @@ class DiabloListener:
                                         pass
 
                             media_before = self._is_media_playing_now(barge_stream)
-                            # Short 3.5s chunks during songs so 'Diablo' triggers fast!
-                            limit_sec = 3.5 if (media_before and not in_wake_window) else 10.0
+                            # 6.0s chunk during songs lets full natural wake commands finish without chopping mid-sentence!
+                            limit_sec = 6.0 if (media_before and not in_wake_window) else 11.0
                             audio = recognizer.listen(source, timeout=1.5, phrase_time_limit=limit_sec)
                             if not self.running:
                                 continue
 
-                            # Only skip tiny 0.18s post-speech reverb tail — instant listening after executions!
+                            # Skip 0.38s post-speech reverb tail so XOVIX doesn't interrupt/echo itself!
                             if self.get_spoken_text_fn:
                                 _sp_txt, _ended_at = self.get_spoken_text_fn()
                                 speaking_now = bool(self.is_speaking_fn and self.is_speaking_fn())
-                                if not speaking_now and _ended_at > 0 and (time.time() - _ended_at) < 0.18:
+                                if not speaking_now and _ended_at > 0 and (time.time() - _ended_at) < 0.38:
                                     continue
 
                             media_active = (media_before or self._is_media_playing_now(barge_stream)) and not in_wake_window
@@ -384,12 +461,12 @@ class DiabloListener:
                             if not _audio_has_real_speech(raw_pcm, 16000, barge_stream.ambient_rms, media_active=media_active):
                                 continue
 
-                            clean = (self._transcribe_audio(recognizer, audio) or "").strip()
-                            # Semantic echo filter rejects Diablo's own voice while letting user interrupt/talk immediately!
+                            clean = (self._transcribe_audio(recognizer, audio, media_active=media_active) or "").strip()
+                            # Semantic echo filter rejects XOVIX's own voice while letting user interrupt/talk immediately!
                             if not clean or self._is_self_echo(clean):
                                 continue
 
-                            # If Diablo was still speaking when user gave a real command, cut speech IMMEDIATELY!
+                            # If XOVIX was still speaking when user gave a real command, cut speech IMMEDIATELY!
                             if self.is_speaking_fn and self.is_speaking_fn() and self.on_barge_in:
                                 try:
                                     self.on_barge_in()
@@ -402,7 +479,7 @@ class DiabloListener:
                                 continue
 
                             if woke:
-                                # Immediately pause/duck playing song on "Diablo" wake word!
+                                # Immediately pause/duck playing song on "Xovix" wake word!
                                 if self.on_wake_fn:
                                     try:
                                         self.on_wake_fn(filtered or "")
@@ -410,13 +487,18 @@ class DiabloListener:
                                         pass
                                 if not filtered:
                                     self._wake_window_until = time.time() + 8.0
-                                    print("[VOICE WAKE] Diablo activated — song paused/ducked, listening for command...")
+                                    print("[VOICE WAKE] XOVIX activated — song paused/ducked, listening for command...")
                                     time.sleep(0.12)
                                     continue
 
-                            # Received full command (either "Diablo <cmd>" or inside wake window)
+                            # Received full command (either "Xovix <cmd>" or inside wake window)
                             if in_wake_window:
                                 self._wake_window_until = 0.0
+                            # Ignore 1-word non-stop background blips ("Do", "Uh", etc.) while executing a real task!
+                            f_words = re.findall(r"\b[a-zA-Z0-9\u0900-\u097F]+\b", (filtered or "").lower())
+                            is_busy_now = bool(self.is_busy_fn and self.is_busy_fn())
+                            if is_busy_now and len(f_words) <= 1 and not (set(f_words) & INTERRUPT_KEYWORDS) and not woke:
+                                continue
                             now = time.time()
                             if filtered and (filtered != self._last_heard_text or (now - self._last_heard_time > 1.2)):
                                 self._last_heard_text = filtered

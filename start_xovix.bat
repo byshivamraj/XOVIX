@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
-if exist "DiabloAI.exe" (
-    start "" "DiabloAI.exe"
+if exist "Xovix.exe" (
+    start "" "Xovix.exe"
     exit /b 0
 )
 if not exist "venv\Scripts\pythonw.exe" (

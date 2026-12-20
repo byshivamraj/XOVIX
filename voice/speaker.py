@@ -76,7 +76,7 @@ def _pcm_to_wav(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
     return buf.getvalue()
 
 
-class DiabloSpeaker:
+class XovixSpeaker:
     def __init__(self, on_speaking_change=None, on_notice=None):
         self.on_speaking_change = on_speaking_change
         self.on_notice = on_notice
@@ -90,12 +90,13 @@ class DiabloSpeaker:
         self.last_error = ""
         self.last_gemini_error = ""
         self._gemini_tts_cooldown_until = 0.0
+        self._last_limit_notice_at = 0.0
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._pyttsx_engine = None
         self._pygame = None  # Lazy-imported only when speaking (faster app startup!)
         self._session = requests.Session()
-        self._session.headers.update({"User-Agent": "DiabloAI/1.0 (Windows NT 10.0)"})
+        self._session.headers.update({"User-Agent": "Xovix/1.0 (Windows NT 10.0)"})
         self.thread = threading.Thread(target=self._worker, daemon=True)
         self.thread.start()
 
@@ -236,10 +237,12 @@ class DiabloSpeaker:
                 pass
             if resp.status_code == 429:
                 self._gemini_tts_cooldown_until = time.time() + 60.0
-                last_err = "Gemini TTS free limit hit (429) — using your locked Edge-TTS voice for 60s."
-                if self.on_notice:
+                last_err = "Gemini TTS free limit hit (429) — using your Edge-TTS voice."
+                now_n = time.time()
+                if self.on_notice and (now_n - self._last_limit_notice_at) >= 300.0:
+                    self._last_limit_notice_at = now_n
                     try:
-                        self.on_notice("Voice Limit", last_err)
+                        self.on_notice("Voice Fallback", last_err)
                     except Exception:
                         pass
                 break
@@ -250,6 +253,84 @@ class DiabloSpeaker:
 
     async def _synthesize_edge(self, text: str, voice: str, rate: str, pitch: str, out_path: str):
         await edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch).save(out_path)
+
+    def synthesize_to_file(self, text: str, out_path: str = "") -> tuple[bool, str, str]:
+        """Synthesizes XOVIX's real voice directly to an audio file (.mp3/.wav) WITHOUT playing on speakers!"""
+        clean = re.sub(r"[`*_#]{1,3}", "", (text or "").strip())
+        if not clean:
+            return False, "", "Empty text"
+        env = load_env_dict()
+        hindi = is_hindi_text(clean)
+        raw_pref = (env.get("VOICE_PROVIDER", "auto") or "auto").lower().strip()
+        voice_pref = "auto" if raw_pref in ("", "elevenlabs") else raw_pref
+        gem_key = env.get("GEMINI_API_KEY", "").strip()
+        gem_voice = (env.get("GEMINI_TTS_VOICE", "") or DEFAULT_GEMINI_TTS_VOICE).strip()
+        gem_model = (env.get("GEMINI_TTS_MODEL", "") or DEFAULT_GEMINI_TTS_MODEL).strip()
+
+        uid = f"{os.getpid()}_{uuid.uuid4().hex[:8]}"
+        want_mp3 = (not out_path) or out_path.lower().endswith(".mp3")
+        mp3_path = out_path if (out_path and want_mp3) else os.path.join(tempfile.gettempdir(), f"xovix_file_{uid}.mp3")
+        wav_path = out_path if (out_path and not want_mp3) else os.path.join(tempfile.gettempdir(), f"xovix_file_{uid}.wav")
+
+        # Try Gemini TTS first ONLY if explicitly preferred or not in 429 cooldown
+        gem_err = ""
+        if voice_pref in ("auto", "gemini") and len(gem_key) >= 12 and (voice_pref == "gemini" or time.time() >= self._gemini_tts_cooldown_until):
+            try:
+                used = self._synthesize_gemini_tts(clean, gem_key, gem_voice, gem_model, wav_path)
+                self._gemini_tts_cooldown_until = 0.0
+                if want_mp3 and os.path.exists(wav_path):
+                    # Convert WAV -> compact MP3 via PyAV (universal WhatsApp/Telegram/Discord attachment!)
+                    try:
+                        import av
+                        inp = av.open(wav_path)
+                        in_st = inp.streams.audio[0]
+                        out = av.open(mp3_path, mode="w")
+                        out_st = out.add_stream("mp3", rate=24000)
+                        resampler = av.AudioResampler(format="fltp", layout="mono", rate=24000)
+                        for frame in inp.decode(in_st):
+                            for rf in resampler.resample(frame):
+                                for pkt in out_st.encode(rf):
+                                    out.mux(pkt)
+                        for pkt in out_st.encode(None):
+                            out.mux(pkt)
+                        out.close()
+                        inp.close()
+                        try:
+                            os.remove(wav_path)
+                        except Exception:
+                            pass
+                        if os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 256:
+                            return True, mp3_path, used
+                    except Exception:
+                        return True, wav_path, used
+                if os.path.exists(wav_path) and os.path.getsize(wav_path) > 256:
+                    return True, wav_path, used
+            except Exception as ge:
+                gem_err = str(ge)[:120]
+
+        # Fast, universal native MP3 via Edge-TTS using user's locked Hindi/English voice!
+        edge_voice = (
+            (env.get("XOVIX_HINDI_VOICE", "") or DEFAULT_HINDI_VOICE)
+            if hindi
+            else (env.get("XOVIX_VOICE", "") or DEFAULT_ENGLISH_VOICE)
+        ).strip()
+        is_multi_or_hi = hindi or ("Multilingual" in edge_voice)
+        rate = env.get("XOVIX_VOICE_RATE", "") or ("+0%" if is_multi_or_hi else "+2%")
+        pitch = "+0Hz" if is_multi_or_hi else (env.get("XOVIX_VOICE_PITCH", "") or "+0Hz")
+        last_e = gem_err
+        for ev in (edge_voice, DEFAULT_HINDI_VOICE if hindi else "en-US-BrianMultilingualNeural"):
+            try:
+                tmp_loop = asyncio.new_event_loop()
+                try:
+                    tmp_loop.run_until_complete(self._synthesize_edge(clean, ev, rate, pitch, mp3_path))
+                finally:
+                    tmp_loop.close()
+                if os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 256:
+                    short_name = ev.split("-")[-1].replace("MultilingualNeural", "").replace("Neural", "")
+                    return True, mp3_path, f"EDGE-TTS ({short_name})"
+            except Exception as ee:
+                last_e = str(ee)[:120]
+        return False, "", last_e or "Voice synthesis failed"
 
     def _play_audio(self, audio_path: str, expected_epoch: int):
         if expected_epoch != self.speech_epoch or self._stop_event.is_set():
@@ -303,8 +384,8 @@ class DiabloSpeaker:
                 continue
 
             uid = f"{os.getpid()}_{uuid.uuid4().hex[:8]}"
-            tmp_wav = os.path.join(tempfile.gettempdir(), f"diablo_g_{uid}.wav")
-            tmp_mp3 = os.path.join(tempfile.gettempdir(), f"diablo_v_{uid}.mp3")
+            tmp_wav = os.path.join(tempfile.gettempdir(), f"xovix_g_{uid}.wav")
+            tmp_mp3 = os.path.join(tempfile.gettempdir(), f"xovix_v_{uid}.mp3")
             gem_err_local = ""
             err_local = ""
             prov_local = ""
@@ -361,9 +442,9 @@ class DiabloSpeaker:
 
                 if not spoken_ok and expected_epoch == self.speech_epoch and not self._stop_event.is_set():
                     edge_voice = (
-                        (ov.get("edge_voice_hi") or env.get("DIABLO_HINDI_VOICE", "") or DEFAULT_HINDI_VOICE)
+                        (ov.get("edge_voice_hi") or env.get("XOVIX_HINDI_VOICE", "") or DEFAULT_HINDI_VOICE)
                         if hindi
-                        else (ov.get("edge_voice_en") or env.get("DIABLO_VOICE", "") or DEFAULT_ENGLISH_VOICE)
+                        else (ov.get("edge_voice_en") or env.get("XOVIX_VOICE", "") or DEFAULT_ENGLISH_VOICE)
                     ).strip()
                     # Voice lock: retry the user's EXACT chosen Edge voice once before ever switching!
                     candidates = [edge_voice, edge_voice]
@@ -375,8 +456,8 @@ class DiabloSpeaker:
                         if attempt_i == 1:
                             time.sleep(0.22)
                         is_multi_or_hi = hindi or ("Multilingual" in ev)
-                        rate = env.get("DIABLO_VOICE_RATE", "") or ("+0%" if is_multi_or_hi else "+2%")
-                        pitch = "+0Hz" if is_multi_or_hi else (env.get("DIABLO_VOICE_PITCH", "") or "+0Hz")
+                        rate = env.get("XOVIX_VOICE_RATE", "") or ("+0%" if is_multi_or_hi else "+2%")
+                        pitch = "+0Hz" if is_multi_or_hi else (env.get("XOVIX_VOICE_PITCH", "") or "+0Hz")
                         try:
                             loop.run_until_complete(self._synthesize_edge(text, ev, rate, pitch, tmp_mp3))
                             short_name = ev.split("-")[-1].replace("MultilingualNeural", "").replace("Neural", "")

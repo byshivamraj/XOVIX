@@ -9,13 +9,20 @@ import subprocess
 import threading
 import time
 import urllib.parse
+import urllib.request
 import webbrowser
 import winreg
 import pyautogui
 import pyperclip
 
 from control.screen_vision import save_screenshot
-from control.ui_reader import find_and_click_element, format_ui_map, read_window_elements, warm_window_ui_cache
+from control.ui_reader import (
+    find_and_click_element,
+    format_ui_map,
+    invalidate_ui_cache,
+    read_window_elements,
+    warm_window_ui_cache,
+)
 from core.app_permissions import APP_PERMS
 from core.windows_stats import get_system_stats
 
@@ -214,10 +221,10 @@ def _get_hwnd_exe_name(hwnd: int) -> str:
 
 
 def _find_open_browser_window() -> tuple[int | None, str]:
-    """Returns (hwnd, title) of the most recently used open desktop browser window (never Diablo AI!)."""
+    """Returns (hwnd, title) of the most recently used open desktop browser window (never XOVIX!)."""
     for hwnd, title in list_open_windows():
         tl = title.lower()
-        if "diablo ai" in tl or "diablo mini" in tl:
+        if "xovix" in tl or "diablo ai" in tl or "diablo mini" in tl:
             continue
         exe = _get_hwnd_exe_name(hwnd)
         if exe in _BROWSER_EXES:
@@ -293,13 +300,74 @@ def smart_open_url(url: str, new_tab: bool = False) -> str:
                                     except Exception:
                                         pass
                                 threading.Thread(target=_restore_clip, daemon=True).start()
+                        invalidate_ui_cache()
                         return f"Navigated current browser tab to {clean_url}."
             except Exception as e:
                 print(f"[BROWSER REUSE NOTE] {e}")
 
+    invalidate_ui_cache()
     webbrowser.open(clean_url)
     time.sleep(0.9)
     return f"Opened web URL: {clean_url}."
+
+
+def resolve_youtube_first_video(query: str) -> tuple[str, str]:
+    """Resolves the top real YouTube watch?v= video URL + title in <0.5s with zero API key."""
+    q = re.sub(r"\s+", " ", (query or "")).strip()
+    if not q:
+        return "", ""
+    # Strip trailing filler like "in low volume" or "on youtube"
+    q_clean = re.sub(r"\b(?:on|in|at)\s+(?:youtube|low|high|medium|full)\s*(?:volume|voice|sound)?\b", "", q, flags=re.IGNORECASE).strip(" ,.?!")
+    q_use = q_clean or q
+    search_url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(q_use)
+    try:
+        req = urllib.request.Request(
+            search_url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                "Accept-Language": "en-IN,en;q=0.9,hi;q=0.8",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=5.5) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+        # Prefer standard videoRenderer entries (skip Shorts/ads/channels!)
+        m = re.search(
+            r'"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]{1,120})"',
+            html,
+        )
+        if m:
+            vid_id = m.group(1)
+            raw_title = m.group(2)
+            try:
+                title = json.loads(f'"{raw_title}"')
+            except Exception:
+                title = raw_title
+            return f"https://www.youtube.com/watch?v={vid_id}", title[:90]
+        vids = re.findall(r'"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})"', html)
+        if vids:
+            return f"https://www.youtube.com/watch?v={vids[0]}", q_use
+    except Exception as e:
+        print(f"[YT RESOLVE NOTE] {e}")
+    return "", ""
+
+
+def play_youtube_query(query: str, new_tab: bool = False) -> str:
+    """Directly opens and auto-plays the top matching YouTube video inside the active browser tab."""
+    q = (query or "").strip()
+    if not q:
+        return "FAILED: play_youtube requires a song/video query."
+    vid_url, vid_title = resolve_youtube_first_video(q)
+    if vid_url:
+        nav_res = smart_open_url(vid_url, new_tab=new_tab)
+        invalidate_ui_cache()
+        if "failed:" in nav_res.lower():
+            return nav_res
+        return f"Playing YouTube video '{vid_title}' ({vid_url}). {nav_res}"
+    # Graceful fallback: search page (caller knows watch?v= wasn't reached yet)
+    fallback_url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(q)
+    nav_res = smart_open_url(fallback_url, new_tab=new_tab)
+    invalidate_ui_cache()
+    return f"Opened YouTube search page (could not auto-resolve top video): {nav_res}"
 
 
 def pause_media_or_duck(duck_level: float = 0.12) -> dict:
@@ -323,7 +391,7 @@ def pause_media_or_duck(duck_level: float = 0.12) -> dict:
     if peak_after <= 0.025:
         return {"active": True, "paused": True, "ducked": False}
 
-    # Player ignored media key (or ad/stream still loud) -> temporarily duck volume so Diablo hears user cleanly!
+    # Player ignored media key (or ad/stream still loud) -> temporarily duck volume so XOVIX hears user cleanly!
     with _DUCK_LOCK:
         vol = _get_endpoint_volume()
         if vol is not None:
@@ -339,7 +407,7 @@ def pause_media_or_duck(duck_level: float = 0.12) -> dict:
 
 
 def restore_ducked_audio() -> bool:
-    """Restores master volume if Diablo temporarily ducked it during a wake command."""
+    """Restores master volume if XOVIX temporarily ducked it during a wake command."""
     global _DUCK_PREV_VOL
     with _DUCK_LOCK:
         prev = _DUCK_PREV_VOL
@@ -745,7 +813,13 @@ def list_open_windows() -> list[tuple[int, str]]:
 
 
 def focus_window(query: str) -> bool:
+    q = (query or "").lower().strip()
     hwnd = _find_window_hwnd(query)
+    # Smart browser fallback: if LLM guesses 'chrome' when user runs Brave/Edge/Firefox, focus the actual open browser!
+    if not hwnd and q in ("chrome", "google chrome", "brave", "edge", "microsoft edge", "firefox", "opera", "browser", "web browser"):
+        b_hwnd, _ = _find_open_browser_window()
+        if b_hwnd:
+            hwnd = b_hwnd
     if not hwnd or win32gui is None:
         return False
     try:
@@ -1008,7 +1082,10 @@ def _find_matching_installed_apps(user_request: str, limit: int = 8) -> list[str
 
 def get_system_snapshot(user_request: str = "") -> str:
     fg = get_foreground_window_title() or "Desktop"
+    fg_hwnd = win32gui.GetForegroundWindow() if win32gui is not None else 0
+    fg_exe = _get_hwnd_exe_name(fg_hwnd) if fg_hwnd else ""
     open_wins = [title[:48] for _, title in list_open_windows()[:12]]
+    _, br_title = _find_open_browser_window()
     audio = get_audio_status()
     stats = get_system_stats()
 
@@ -1016,7 +1093,8 @@ def get_system_snapshot(user_request: str = "") -> str:
     audio_str = f"{audio['volume']}% (muted={audio['muted']})" if audio.get("ok") else "Unknown"
     bat_str = f"{stats['battery']}% ({'charging' if stats['charging'] else 'battery'})" if stats.get("battery") is not None else "AC/Desktop"
     lines = [
-        f"FG_WIN: {fg}",
+        f"FG_WIN: {fg}" + (f" [{fg_exe}]" if fg_exe else ""),
+        f"OPEN_BROWSER: {br_title[:52] if br_title else 'None open'}",
         f"OPEN_WINS: {' | '.join(open_wins) if open_wins else 'None'}",
         f"HW: CPU={stats['cpu']}% RAM={stats['ram']}% ({stats['ram_used_gb']}/{stats['ram_total_gb']}GB) BAT={bat_str} NET={'ONLINE' if stats['online'] else 'OFFLINE'}",
         f"AUDIO: {audio_str}",
@@ -1221,7 +1299,13 @@ def execute_action(
 
     if act in ("click_element", "double_click_element", "click_ui"):
         tgt = str(action.get("target") or action.get("name") or action.get("label") or _extract_target(action) or "").strip()
-        return find_and_click_element(tgt, double_click=(act == "double_click_element"))
+        res_el = find_and_click_element(tgt, double_click=(act == "double_click_element"))
+        invalidate_ui_cache()
+        return res_el
+
+    if act in ("play_youtube", "youtube_play"):
+        q = str(action.get("query") or action.get("target") or action.get("text") or "").strip()
+        return play_youtube_query(q, new_tab=bool(action.get("new_tab", False)))
 
     if act in ("read_screen_ui", "inspect_ui"):
         tgt = str(action.get("target") or action.get("query") or "").strip()
@@ -1283,7 +1367,9 @@ def execute_action(
         if action.get("enter", False):
             time.sleep(0.10)
             pyautogui.press("enter")
+            invalidate_ui_cache()
             return f"Typed '{text}' and pressed enter."
+        invalidate_ui_cache()
         return f"Typed '{text}'."
 
     if act == "read_clipboard":
@@ -1298,11 +1384,13 @@ def execute_action(
         if isinstance(keys, list) and keys:
             clean_keys = [str(k).lower().strip() for k in keys]
             pyautogui.hotkey(*clean_keys)
+            invalidate_ui_cache()
             return f"Pressed {'+'.join(clean_keys)}."
 
     if act == "press":
         key = str(action.get("key", "enter")).lower().strip()
         pyautogui.press(key)
+        invalidate_ui_cache()
         return f"Pressed {key}."
 
     if act == "scroll":
@@ -1343,7 +1431,7 @@ def execute_action(
             if not os.path.exists(pics):
                 pics = os.path.join(os.path.expanduser("~"), "Desktop")
             os.makedirs(pics, exist_ok=True)
-            p = os.path.join(pics, f"diablo_shot_{time.strftime('%Y%m%d_%H%M%S')}.jpg")
+            p = os.path.join(pics, f"xovix_shot_{time.strftime('%Y%m%d_%H%M%S')}.jpg")
         return save_screenshot(p)
 
     if act == "system_info":
@@ -1358,8 +1446,8 @@ def execute_action(
 
     if act == "close_window":
         fg_now = get_foreground_window_title().lower()
-        if "diablo ai" in fg_now or "diablo mini" in fg_now:
-            return "SKIPPED: Protected Diablo AI window from accidental close_window (Alt+F4)."
+        if "xovix" in fg_now or "diablo ai" in fg_now or "diablo mini" in fg_now:
+            return "SKIPPED: Protected XOVIX window from accidental close_window (Alt+F4)."
         pyautogui.hotkey("alt", "f4")
         return f"Closed active window ({fg_now or 'window'})."
 

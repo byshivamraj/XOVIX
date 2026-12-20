@@ -3,65 +3,128 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>DIABLO Remote</title>
+  <title>XOVIX Remote</title>
+  <link rel="icon" type="image/png" href="/assets/xovix_logo.png" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
-    html, body { background: #08080a; color: #f2f2f6; font-family: system-ui, -apple-system, sans-serif; min-height: 100dvh; }
-    body { display: flex; flex-direction: column; gap: 6px; padding: 6px 6px max(8px, env(safe-area-inset-bottom)); }
+    html, body {
+      min-height: 100dvh; color: #eef6ff; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 12% 10%, rgba(56,232,255,0.12), transparent 46%),
+        radial-gradient(circle at 88% 82%, rgba(168,85,247,0.12), transparent 48%),
+        #060b14;
+    }
+    body { display: flex; flex-direction: column; gap: 7px; padding: 7px 7px max(9px, env(safe-area-inset-bottom)); }
     .hidden { display: none !important; }
 
-    .pin-gate { position: fixed; inset: 0; z-index: 99; background: #08080a; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; }
-    .pin-gate h1 { font-size: 1.15rem; letter-spacing: 0.16em; color: #ff2b4a; }
-    .pin-gate input { width: 200px; text-align: center; font-size: 1.5rem; letter-spacing: 8px; background: #141418; border: 1px solid #ff2b4a; color: #fff; border-radius: 8px; padding: 10px; user-select: text; -webkit-user-select: text; }
+    /* PIN Gate with XOVIX Logo */
+    .pin-gate {
+      position: fixed; inset: 0; z-index: 99;
+      background:
+        radial-gradient(circle at 30% 35%, rgba(56,232,255,0.14), transparent 52%),
+        radial-gradient(circle at 70% 65%, rgba(168,85,247,0.14), transparent 52%),
+        #060b14;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 13px; padding: 20px;
+    }
+    .pin-logo { width: 92px; height: 92px; border-radius: 50%; box-shadow: 0 0 28px rgba(56,232,255,0.42), 0 0 42px rgba(168,85,247,0.34); }
+    .pin-gate h1 { font-size: 1.25rem; letter-spacing: 0.24em; font-weight: 900; background: linear-gradient(135deg, #38e8ff, #c084fc); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+    .pin-gate input {
+      width: 210px; text-align: center; font-size: 1.55rem; letter-spacing: 8px;
+      background: #0d1626; border: 1px solid rgba(56,232,255,0.52); color: #fff;
+      border-radius: 10px; padding: 10px; user-select: text; -webkit-user-select: text; outline: none;
+    }
 
-    .bar { display: flex; align-items: center; gap: 6px; background: #121216; border: 1px solid #26262e; border-radius: 8px; padding: 5px 8px; }
-    .brand { font-weight: 800; font-size: 0.84rem; letter-spacing: 0.12em; color: #ff2b4a; margin-right: auto; }
-    .pill { font-size: 0.62rem; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: #11301e; color: #00e676; }
-    .pill.off { background: #361318; color: #ff7082; }
-    select, button, input[type="text"] { font-family: inherit; font-size: 0.72rem; font-weight: 700; color: #f2f2f6; background: #1b1b22; border: 1px solid #30303a; border-radius: 7px; padding: 7px 8px; }
+    /* Header Bar */
+    .bar {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(11, 19, 34, 0.90); border: 1px solid rgba(96, 198, 255, 0.26);
+      border-radius: 12px; padding: 5px 8px;
+    }
+    .brand-logo { width: 24px; height: 24px; border-radius: 50%; }
+    .brand {
+      font-weight: 900; font-size: 0.86rem; letter-spacing: 0.16em; margin-right: auto;
+      background: linear-gradient(135deg, #38e8ff, #c084fc); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .pill { font-size: 0.62rem; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: rgba(45,212,191,0.18); color: #2dd4bf; border: 1px solid rgba(45,212,191,0.35); }
+    .pill.off { background: rgba(244,63,94,0.18); color: #fda4af; border-color: rgba(244,63,94,0.40); }
+
+    select, button, input[type="text"] {
+      font-family: inherit; font-size: 0.72rem; font-weight: 700; color: #edf6ff;
+      background: rgba(15, 25, 44, 0.92); border: 1px solid rgba(112, 188, 255, 0.24);
+      border-radius: 8px; padding: 7px 8px;
+    }
     select { padding: 5px 6px; font-size: 0.68rem; }
     button { cursor: pointer; touch-action: manipulation; }
-    button:active { background: #ff2b4a; color: #000; border-color: #ff2b4a; }
-    .pri { background: #ff2b4a; color: #000; border-color: #ff2b4a; }
-    .on { background: #00c4d6; color: #000; border-color: #00c4d6; }
-    input[type="text"] { flex: 1; min-width: 0; background: #111116; user-select: text; -webkit-user-select: text; font-weight: 500; font-size: 0.82rem; }
+    button:active { opacity: 0.84; transform: scale(0.97); }
+    .pri {
+      background: linear-gradient(135deg, #38e8ff 0%, #6366f1 55%, #c084fc 100%);
+      color: #040812; border-color: transparent; font-weight: 900;
+    }
+    .on { background: #38e8ff; color: #040812; border-color: transparent; }
+    input[type="text"] { flex: 1; min-width: 0; background: #0a1322; user-select: text; -webkit-user-select: text; font-weight: 500; font-size: 0.82rem; outline: none; }
 
-    .stage { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border: 1px solid #2c2c36; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    /* Live PC Screen Stage */
+    .stage {
+      position: relative; width: 100%; aspect-ratio: 16/9; background: #03070e;
+      border: 1px solid rgba(96, 198, 255, 0.28); border-radius: 11px; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.50);
+    }
     .stage img, .stage video { width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
 
-    .pad { width: 100%; height: 142px; background: #111116; border: 1px dashed #3d8ea0; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; color: #7cd4e6; letter-spacing: 0.08em; touch-action: none; }
+    /* Silky Touch Cursor Pad */
+    .pad {
+      position: relative; width: 100%; height: 146px; border-radius: 11px;
+      background: linear-gradient(145deg, rgba(11, 22, 40, 0.90), rgba(16, 12, 32, 0.90));
+      border: 1px dashed rgba(56, 232, 255, 0.45);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.70rem; color: #8adfff; letter-spacing: 0.1em; touch-action: none;
+    }
     .row { display: flex; gap: 5px; align-items: center; }
     .g5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
     .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-    .kb { display: flex; flex-direction: column; gap: 5px; background: #121216; border: 1px solid #26262e; border-radius: 8px; padding: 6px; }
-    .msg { font-size: 0.74rem; color: #b8b8c4; padding: 5px 8px; background: #121216; border-radius: 6px; border: 1px solid #22222a; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
-    .confirm { background: #2c0d14; border: 1px solid #ff2b4a; border-radius: 8px; padding: 7px; display: flex; flex-direction: column; gap: 6px; font-size: 0.78rem; }
+    .kb {
+      display: flex; flex-direction: column; gap: 5px;
+      background: rgba(11, 19, 34, 0.90); border: 1px solid rgba(96, 198, 255, 0.22);
+      border-radius: 10px; padding: 6px;
+    }
+    .msg {
+      font-size: 0.74rem; color: #c4daf5; padding: 6px 9px;
+      background: rgba(11, 19, 34, 0.85); border-radius: 8px; border: 1px solid rgba(96, 198, 255, 0.16);
+      white-space: pre-wrap; user-select: text; -webkit-user-select: text;
+    }
+    .confirm {
+      background: rgba(68, 20, 48, 0.88); border: 1px solid #c084fc;
+      border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 0.78rem;
+    }
 
-    .fs { position: fixed; inset: 0; z-index: 150; background: #000; display: none; flex-direction: column; }
+    /* Fullscreen HD Live Screen */
+    .fs { position: fixed; inset: 0; z-index: 150; background: #03070e; display: none; flex-direction: column; }
     .fs.open { display: flex; }
     .fs-view { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
     .fs-view img, .fs-view video { width: 100%; height: 100%; object-fit: contain; touch-action: none; }
     .fs-btns { position: absolute; top: max(6px, env(safe-area-inset-top)); right: 6px; display: flex; gap: 5px; z-index: 160; }
-    .fs-btns button { background: rgba(14,14,18,0.88); padding: 6px 10px; font-size: 0.68rem; }
-    .fs-drawer { background: #101015; border-top: 1px solid #2c2c36; padding: 6px 6px max(6px, env(safe-area-inset-bottom)); display: none; flex-direction: column; gap: 5px; }
+    .fs-btns button { background: rgba(9, 16, 29, 0.88); padding: 6px 10px; font-size: 0.68rem; border-color: rgba(56,232,255,0.40); }
+    .fs-drawer { background: #08111f; border-top: 1px solid rgba(96,198,255,0.28); padding: 6px 6px max(6px, env(safe-area-inset-bottom)); display: none; flex-direction: column; gap: 5px; }
     .fs-drawer.open { display: flex; }
     .fs-drawer .pad { height: 120px; }
   </style>
 </head>
 <body>
   <div class="pin-gate hidden" id="pin-gate">
-    <h1>DIABLO REMOTE</h1>
+    <img src="/assets/xovix_logo.png" alt="XOVIX" class="pin-logo" />
+    <h1>XOVIX REMOTE</h1>
     <input type="tel" id="pin-in" maxlength="6" placeholder="000000" />
-    <button type="button" id="pin-go" class="pri" style="width:200px;padding:11px;">CONNECT</button>
-    <p id="pin-err" style="font-size:0.75rem;color:#ff6b7a;"></p>
+    <button type="button" id="pin-go" class="pri" style="width:210px;padding:11px;">CONNECT</button>
+    <p id="pin-err" style="font-size:0.76rem;color:#fda4af;"></p>
   </div>
 
-  <!-- Minimal HD Header (no quality dropdown — always crisp HD!) -->
   <div class="bar">
-    <span class="brand">DIABLO HD</span>
+    <img src="/assets/xovix_logo.png" alt="XOVIX" class="brand-logo" />
+    <span class="brand">XOVIX HD</span>
     <span class="pill" id="conn">...</span>
     <select id="mon-sel"><option value="1">D1</option></select>
-    <span id="fps" style="font-size:0.65rem;color:#00e5ff;min-width:38px;text-align:right;">--</span>
+    <span id="fps" style="font-size:0.65rem;color:#38e8ff;min-width:38px;text-align:right;">--</span>
     <button type="button" id="btn-pause" style="padding:5px 8px;">⏸</button>
     <button type="button" id="btn-fs" class="pri" style="padding:5px 9px;">⛶ FULL</button>
   </div>
@@ -69,12 +132,11 @@
   <div class="confirm hidden" id="conf-box">
     <span id="conf-txt">Approve action?</span>
     <div class="g2">
-      <button type="button" id="conf-yes" style="background:#00e676;color:#000;border-color:#00e676;">ALLOW</button>
+      <button type="button" id="conf-yes" style="background:linear-gradient(135deg,#2dd4bf,#34d399);color:#04120e;border:none;">ALLOW</button>
       <button type="button" id="conf-no">CANCEL</button>
     </div>
   </div>
 
-  <!-- Crisp HD Live PC Screen (WebRTC H.264/VP8 auto-upgrade + WS 30+ FPS fallback!) -->
   <div class="stage">
     <video id="rtc-main" class="hidden" autoplay playsinline muted></video>
     <img id="scr-main" alt="PC Screen" />
@@ -85,7 +147,6 @@
     <button type="button" id="btn-keys-tog">⌨ KEYPAD</button>
   </div>
 
-  <!-- Silky Real-Time Cursor Pad -->
   <div class="pad" id="pad-main">CURSOR PAD • DRAG / TAP / 2-FINGER RIGHT-CLICK</div>
   <div class="g5">
     <button type="button" onclick="btnClick('click')">L-CLK</button>
@@ -94,16 +155,15 @@
     <button type="button" onclick="btnScroll(450)">▲</button>
     <button type="button" onclick="btnScroll(-450)">▼</button>
   </div>
-  <div class="row" style="font-size:0.66rem;color:#888;padding:0 2px;">
+  <div class="row" style="font-size:0.66rem;color:#8aaad0;padding:0 2px;">
     <span>SPD</span>
-    <input type="range" id="spd" min="1.4" max="5.0" step="0.2" value="3.0" style="flex:1;accent-color:#00c4d6;" />
+    <input type="range" id="spd" min="1.4" max="5.0" step="0.2" value="3.0" style="flex:1;accent-color:#38e8ff;" />
     <span id="spd-v">3.0×</span>
     <button type="button" onclick="quickSys('volume_down')" style="padding:5px 7px;">V-</button>
     <button type="button" onclick="quickSys('toggle_mute')" style="padding:5px 7px;">M</button>
     <button type="button" onclick="quickSys('volume_up')" style="padding:5px 7px;">V+</button>
   </div>
 
-  <!-- Flat Keypad -->
   <div class="kb hidden" id="kb-main">
     <div class="row">
       <input type="text" id="t-in" placeholder="Type text to PC..." autocomplete="off" />
@@ -131,12 +191,11 @@
 
   <form class="row" id="cmd-form">
     <button type="button" id="btn-mic" style="padding:8px 10px;">🎤</button>
-    <input type="text" id="cmd-in" placeholder="Ask Diablo..." autocomplete="off" />
+    <input type="text" id="cmd-in" placeholder="Ask XOVIX..." autocomplete="off" />
     <button type="submit" class="pri" style="padding:8px 12px;">SEND</button>
   </form>
   <div class="msg" id="hud">Ready.</div>
 
-  <!-- Fullscreen HD Live Screen -->
   <div class="fs" id="fs">
     <div class="fs-view">
       <video id="rtc-fs" class="hidden" autoplay playsinline muted></video>
@@ -185,8 +244,8 @@
 
   <script>
     const qs = new URLSearchParams(location.search);
-    let token = qs.get("token") || localStorage.getItem("diablo_token") || "";
-    if (qs.get("token")) localStorage.setItem("diablo_token", token);
+    let token = qs.get("token") || localStorage.getItem("xovix_token") || "";
+    if (qs.get("token")) localStorage.setItem("xovix_token", token);
 
     const $ = (id) => document.getElementById(id);
     const scrMain = $("scr-main"), scrFs = $("scr-fs"), rtcMain = $("rtc-main"), rtcFs = $("rtc-fs"), fsEl = $("fs");
@@ -195,17 +254,17 @@
     let ws = null, wsReady = false, wsRetries = 0, useFallback = false;
     let pc = null, rtcActive = false, rtcStream = null;
     let fpsCount = 0, fpsWin = performance.now();
-    let spd = parseFloat(localStorage.getItem("diablo_pad_spd3") || "3.0") || 3.0;
+    let spd = parseFloat(localStorage.getItem("xovix_pad_spd") || "3.0") || 3.0;
     $("spd").value = String(spd);
     $("spd-v").textContent = spd.toFixed(1) + "×";
     $("spd").addEventListener("input", () => {
       spd = parseFloat($("spd").value) || 3.0;
       $("spd-v").textContent = spd.toFixed(1) + "×";
-      try { localStorage.setItem("diablo_pad_spd3", String(spd)); } catch (e) {}
+      try { localStorage.setItem("xovix_pad_spd", String(spd)); } catch (e) {}
     });
 
     function req(url, opts = {}) {
-      opts.headers = { ...(opts.headers || {}), ...(token ? { "X-Diablo-Token": token } : {}) };
+      opts.headers = { ...(opts.headers || {}), ...(token ? { "X-Xovix-Token": token } : {}) };
       return fetch(url, opts).then((r) => {
         if (r.status === 401) { $("pin-gate").classList.remove("hidden"); $("conn").textContent = "LOCK"; $("conn").classList.add("off"); }
         return r;
@@ -231,7 +290,6 @@
       return false;
     }
 
-    // Real-time Full-Duplex Binary WebSocket (zero-lag cursor + locked HD screen!)
     function connectWs() {
       if (ws) { try { ws.close(); } catch (e) {} ws = null; }
       wsReady = false;
@@ -246,12 +304,7 @@
           if (!rtcActive) { $("conn").textContent = "30FPS"; $("conn").classList.remove("off"); }
           sock.send((paused || document.hidden || rtcActive) ? "x:1" : `f:${$("mon-sel").value || 1}:1`);
         };
-        sock.onmessage = (ev) => {
-          if (ev.data instanceof Blob) {
-            // Continuous 30 FPS push — zero stop-and-wait ACK delay!
-            paintBlob(ev.data);
-          }
-        };
+        sock.onmessage = (ev) => { if (ev.data instanceof Blob) paintBlob(ev.data); };
         sock.onclose = () => {
           wsReady = false;
           if (ws === sock) {
@@ -261,13 +314,9 @@
           }
         };
         sock.onerror = () => { try { sock.close(); } catch (e) {} };
-      } catch (e) {
-        useFallback = true;
-        runHttpFallback();
-      }
+      } catch (e) { useFallback = true; runHttpFallback(); }
     }
 
-    // Automatic HD HTTP fallback if a proxy ever blocks WebSocket
     let fbRunning = false;
     async function runHttpFallback() {
       if (fbRunning) return;
@@ -286,7 +335,7 @@
     $("pin-go").addEventListener("click", async () => {
       const p = $("pin-in").value.trim();
       const r = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: p }) });
-      if (r.ok) { token = p; localStorage.setItem("diablo_token", p); $("pin-gate").classList.add("hidden"); $("pin-err").textContent = ""; boot(); }
+      if (r.ok) { token = p; localStorage.setItem("xovix_token", p); $("pin-gate").classList.add("hidden"); $("pin-err").textContent = ""; boot(); }
       else $("pin-err").textContent = "Wrong PIN.";
     });
 
@@ -300,7 +349,7 @@
         $("conn").textContent = "H.264"; $("conn").classList.remove("off");
         $("fps").textContent = "RTC";
         if (rtcStream) { rtcMain.srcObject = rtcStream; rtcFs.srcObject = rtcStream; }
-        wsSend("x:1"); // Stop duplicate JPEG pushes; WS stays dedicated to 0.012ms cursor!
+        wsSend("x:1");
       } else {
         rtcMain.srcObject = null; rtcFs.srcObject = null;
         if (wsReady) { $("conn").textContent = "30FPS"; if (!paused && !document.hidden) wsSend(`f:${$("mon-sel").value || 1}:1`); }
@@ -314,19 +363,14 @@
         const peer = new RTCPeerConnection({ iceServers: [] });
         pc = peer;
         peer.addTransceiver("video", { direction: "recvonly" });
-        peer.ontrack = (ev) => {
-          rtcStream = ev.streams[0] || new MediaStream([ev.track]);
-        };
+        peer.ontrack = (ev) => { rtcStream = ev.streams[0] || new MediaStream([ev.track]); };
         peer.onconnectionstatechange = () => {
           if (pc !== peer) return;
           if (peer.connectionState === "connected" && rtcStream) setRtcMode(true);
-          else if (["failed", "closed", "disconnected"].includes(peer.connectionState)) {
-            if (rtcActive) setRtcMode(false);
-          }
+          else if (["failed", "closed", "disconnected"].includes(peer.connectionState)) { if (rtcActive) setRtcMode(false); }
         };
         const offer = await peer.createOffer();
         await peer.setLocalDescription(offer);
-        // Wait briefly for local ICE gathering (fast on LAN / Tailscale)
         if (peer.iceGatheringState !== "complete") {
           await new Promise((res) => {
             const tm = setTimeout(res, 1200);
@@ -341,9 +385,7 @@
         const ans = await r.json();
         if (!ans.ok || !ans.sdp) { peer.close(); return; }
         await peer.setRemoteDescription({ type: ans.type || "answer", sdp: ans.sdp });
-      } catch (e) {
-        if (rtcActive) setRtcMode(false);
-      }
+      } catch (e) { if (rtcActive) setRtcMode(false); }
     }
 
     async function boot() {
@@ -358,10 +400,7 @@
       startWebRTC();
     }
 
-    $("mon-sel").addEventListener("change", () => {
-      if (rtcActive) startWebRTC();
-      else wsSend(`f:${$("mon-sel").value || 1}:1`);
-    });
+    $("mon-sel").addEventListener("change", () => { if (rtcActive) startWebRTC(); else wsSend(`f:${$("mon-sel").value || 1}:1`); });
     $("btn-pause").addEventListener("click", () => {
       paused = !paused; $("btn-pause").textContent = paused ? "▶" : "⏸";
       if (rtcStream) rtcStream.getVideoTracks().forEach((t) => { t.enabled = !paused; });
@@ -399,7 +438,6 @@
       if (o) { $("fs-pad-d").classList.remove("open"); $("fs-pad-btn").classList.remove("on"); }
     });
 
-    // Accurate aspect-ratio touch-to-click mapping over WebSocket!
     function imgBox(img) {
       const b = img.getBoundingClientRect();
       const nw = img.videoWidth || img.naturalWidth || 16;
@@ -444,7 +482,6 @@
     }
     wireImg(scrMain); wireImg(scrFs); wireImg(rtcMain); wireImg(rtcFs);
 
-    // 60Hz Fire-and-Forget WebSocket Cursor Pad (ZERO blocking on RTT, silky smooth full-screen sweep!)
     function wirePad(el) {
       let lx = 0, ly = 0, ax = 0, ay = 0, moved = 0, ts = 0, maxT = 0, raf = 0, md = false;
       function emit() {
@@ -458,7 +495,6 @@
       }
       function push(rx, ry) {
         const sp = Math.hypot(rx, ry); moved += sp;
-        // Progressive acceleration: tiny move = 1px precision; single thumb swipe = crosses 1920px smoothly!
         const g = spd * (0.95 + Math.min(1.6, sp * 0.055));
         ax += rx * g; ay += ry * g;
         if (!raf) raf = requestAnimationFrame(emit);
@@ -472,27 +508,15 @@
     }
     wirePad($("pad-main")); wirePad($("pad-fs"));
 
-    function btnClick(c) {
-      if (!wsSend(`c:${c}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: c === "dbl" ? "double_click" : (c === "rclk" ? "right_click" : "click") }) }).catch(() => {});
-    }
-    function btnScroll(amt) {
-      if (!wsSend(`s:${amt}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "scroll", amount: amt }) }).catch(() => {});
-    }
-    function key(k) {
-      if (!wsSend(`k:${k}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "press", key: k }) }).catch(() => {});
-    }
-    function hot(ks) {
-      if (!wsSend(`h:${ks}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "hotkey", keys: ks.split("+") }) }).catch(() => {});
-    }
-    function quickSys(a) {
-      if (!wsSend(`z:${a}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: a, step: 10 }) }).catch(() => {});
-    }
+    function btnClick(c) { if (!wsSend(`c:${c}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: c === "dbl" ? "double_click" : (c === "rclk" ? "right_click" : "click") }) }).catch(() => {}); }
+    function btnScroll(amt) { if (!wsSend(`s:${amt}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "scroll", amount: amt }) }).catch(() => {}); }
+    function key(k) { if (!wsSend(`k:${k}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "press", key: k }) }).catch(() => {}); }
+    function hot(ks) { if (!wsSend(`h:${ks}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "hotkey", keys: ks.split("+") }) }).catch(() => {}); }
+    function quickSys(a) { if (!wsSend(`z:${a}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: a, step: 10 }) }).catch(() => {}); }
     function sendType(id, ent) {
       const el = $(id), v = el.value;
-      if (v) {
-        if (!wsSend(`t:${ent ? "1" : "0"}:${v}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "type_text", text: v, enter: !!ent }) }).catch(() => {});
-        el.value = "";
-      } else if (ent) key("enter");
+      if (v) { if (!wsSend(`t:${ent ? "1" : "0"}:${v}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "type_text", text: v, enter: !!ent }) }).catch(() => {}); el.value = ""; }
+      else if (ent) key("enter");
     }
 
     $("cmd-form").addEventListener("submit", async (e) => {

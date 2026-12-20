@@ -1,3 +1,4 @@
+import base64
 import ctypes
 import math
 import threading
@@ -37,6 +38,34 @@ def _get_screen_size() -> tuple[int, int]:
         return max(640, int(user32.GetSystemMetrics(0))), max(480, int(user32.GetSystemMetrics(1)))
     except Exception:
         return 1920, 1080
+
+
+def probe_cameras(max_index: int = 3, active_index: int = -1) -> list[dict]:
+    """Lists working camera indices without hijacking an already-active camera."""
+    found = []
+    for idx in range(max_index + 1):
+        if idx == active_index and active_index >= 0:
+            found.append({"index": idx, "label": f"Camera {idx} (Active)", "ok": True})
+            continue
+        cap = None
+        try:
+            cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
+            if cap is not None and cap.isOpened():
+                ok, frame = cap.read()
+                if ok and frame is not None and frame.size > 0:
+                    h, w = frame.shape[:2]
+                    found.append({"index": idx, "label": f"Camera {idx} ({w}x{h})", "ok": True})
+        except Exception:
+            pass
+        finally:
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception:
+                    pass
+    if not found:
+        found.append({"index": 0, "label": "Camera 0 (Default)", "ok": False})
+    return found
 
 
 class _OneEuro1D:
@@ -81,7 +110,7 @@ class _OneEuro1D:
 
 class FingerCursorController:
     """Thread-safe high-FPS native MediaPipe controller for:
-    - mode == 'sword': 10+ 3D hand gestures, fluid water flow, 2-hand square + live 3D FaceMesh, Devil Face
+    - mode == 'sword': 12+ 3D hand gestures, fluid energy flow, 2-hand holo cube + FaceMesh, XOVIX Neural Core
     - mode == 'cursor': Low-latency whole-screen ergonomic Air Cursor with One-Euro smoothing
     """
 
@@ -124,6 +153,52 @@ class FingerCursorController:
         self._closed_streak = 0
         self._last_gesture = "STANDBY"
         self._gesture_hold_streak = 0
+
+    def list_cameras(self) -> list[dict]:
+        return probe_cameras(max_index=3, active_index=self.cam_index_active if self.running else -1)
+
+    def test_camera(self, idx: int = 0) -> dict:
+        """Captures one test preview JPEG from camera `idx` (reuses active stream if already open)."""
+        if self.running and self.cam_index_active == idx and self.latest_jpeg:
+            b64 = base64.b64encode(self.latest_jpeg).decode("ascii")
+            return {"ok": True, "width": 320 if self.mode == "cursor" else 448, "height": 240 if self.mode == "cursor" else 336, "note": "Live stream active", "preview_data_url": f"data:image/jpeg;base64,{b64}"}
+        cap = None
+        for backend in (cv2.CAP_DSHOW, cv2.CAP_ANY):
+            try:
+                cap = cv2.VideoCapture(int(idx), backend)
+                if cap is not None and cap.isOpened():
+                    for _ in range(4):
+                        ok, frame = cap.read()
+                        if ok and frame is not None and frame.size > 0:
+                            h, w = frame.shape[:2]
+                            thumb = cv2.flip(cv2.resize(frame, (240, 180)), 1)
+                            ok_j, buf = cv2.imencode(".jpg", thumb, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
+                            b64 = base64.b64encode(buf.tobytes()).decode("ascii") if ok_j else ""
+                            return {
+                                "ok": True, "width": int(w), "height": int(h),
+                                "note": "", "preview_data_url": f"data:image/jpeg;base64,{b64}" if b64 else "",
+                            }
+                        time.sleep(0.03)
+            except Exception as ex:
+                last_err = str(ex)
+            finally:
+                if cap is not None:
+                    try:
+                        cap.release()
+                    except Exception:
+                        pass
+                    cap = None
+        return {"ok": False, "error": f"Camera {idx} could not open (busy or blocked in Windows Camera Privacy)."}
+
+    def restart_if_running(self) -> bool:
+        """Restarts active camera cleanly when CAMERA_INDEX changes in Settings."""
+        with self._state_lock:
+            if not self.running:
+                return False
+            cur_mode = self.mode
+        self.stop()
+        ok, _ = self.start(mode=cur_mode)
+        return ok
 
     def start(self, mode: str = "cursor") -> tuple[bool, str]:
         target_mode = "sword" if mode == "sword" else "cursor"
@@ -342,35 +417,40 @@ class FingerCursorController:
             # Both hands Pinch -> Pulsing 3D Energy Sphere
             if p0 < 0.34 and p1 < 0.34 and u0[1] and u1[1]:
                 return "TWO HAND SPHERE", False
-            # Both fists -> Summon Devil Face intentionally
+            # Both fists -> Summon XOVIX Supernova Core
             if self._is_hand_closed(raw_list[0]) and self._is_hand_closed(raw_list[1]):
-                return "DEVIL FACE", True
-            return "WATER FLOW", False
+                return "SUPERNOVA", True
+            return "ENERGY FLOW", False
 
         lm = raw_list[0]
         up = self._fingers_up(lm)
         index_up, middle_up, ring_up, pinky_up = up
+        pinch_ratio = self._dist2d(lm[4], lm[8]) / max(0.06, self._dist2d(lm[0], lm[9]))
 
         # Single closed fist (4-frame debounce so transitions don't misfire!)
         if self._is_hand_closed(lm) and not self._is_thumb_up(lm):
             self._closed_streak += 1
             if self._closed_streak >= 4:
-                return "DEVIL FACE", True
+                return "XOVIX CORE", True
             return self._last_gesture if self._last_gesture != "STANDBY" else "HAND MIMIC", False
 
         self._closed_streak = 0
         if (now - self._last_two_hand_time) < 0.28:
-            return "WATER FLOW", False
+            return "ENERGY FLOW", False
 
-        # New expressive single-hand gesture styles!
+        # Expressive single-hand XOVIX gesture suite!
+        if pinch_ratio < 0.28 and middle_up and ring_up:
+            return "PRISM CORE", False
         if self._is_thumb_up(lm) and not any(up):
             return "CROWN HALO", False
         if index_up and middle_up and ring_up and not pinky_up:
-            return "MANDALA SHIELD", False
+            return "AEGIS SHIELD", False
         if index_up and pinky_up and not middle_up and not ring_up:
-            return "INFERNO SIGIL", False
+            return "MATRIX WAVE", False
         if index_up and middle_up and not ring_up and not pinky_up:
             return "DNA HELIX", False
+        if index_up and not middle_up and not ring_up and not pinky_up:
+            return "GALAXY", False
         return "HAND MIMIC", False
 
     def _process_sword_mode(self, frame, rgb, res, mp_draw, mp_hands, face_mesh=None):
@@ -542,12 +622,12 @@ class FingerCursorController:
                     min_detection_confidence=0.56,
                     min_tracking_confidence=0.50,
                 )
-                # Dedicated 1-hand low-latency tracker for Air Cursor (35-45% faster per frame!)
+        # Dedicated 1-hand low-latency tracker for Air Cursor (35-45% faster & easier detection!)
                 hands_1 = mp_hands.Hands(
                     max_num_hands=1,
                     model_complexity=0,
-                    min_detection_confidence=0.56,
-                    min_tracking_confidence=0.50,
+                    min_detection_confidence=0.48,
+                    min_tracking_confidence=0.42,
                 )
                 hands = hands_2
             except Exception as ex:

@@ -26,12 +26,12 @@ def load_env_dict(force: bool = False) -> dict[str, str]:
         for k in (
             "AI_PROVIDER", "GEMINI_API_KEY", "DEEPSEEK_API_KEY", "GROQ_API_KEY",
             "GEMINI_MODEL", "GROQ_MODEL", "DEEPSEEK_MODEL",
-            "GEMINI_TTS_MODEL", "GEMINI_TTS_VOICE", "DIABLO_VOICE", "DIABLO_HINDI_VOICE",
-            "DIABLO_VOICE_RATE", "DIABLO_VOICE_PITCH", "VOICE_PROVIDER",
+            "GEMINI_TTS_MODEL", "GEMINI_TTS_VOICE", "XOVIX_VOICE", "XOVIX_HINDI_VOICE",
+            "XOVIX_VOICE_RATE", "XOVIX_VOICE_PITCH", "VOICE_PROVIDER",
             "AUTOSTART", "REMOTE_PORT", "CAMERA_INDEX",
             "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS",
             "IMAP_HOST", "IMAP_PORT", "EMAIL_FROM",
-            "NGROK_AUTHTOKEN", "DIABLO_TONE",
+            "NGROK_AUTHTOKEN", "XOVIX_TONE",
         ):
             if k not in clean and os.environ.get(k):
                 clean[k] = os.environ[k].strip()

@@ -50,6 +50,7 @@ temp/
 *.jpeg
 *.png
 !ui/assets/*.png
+!ui/assets/*.ico
 
 # --- IDE & OS Artifacts ---
 .vscode/

@@ -8,7 +8,7 @@ _LOCK = threading.RLock()
 
 
 class AppPermissions:
-    """Stores per-app ON/OFF switches so users decide which apps Diablo may control.
+    """Stores per-app ON/OFF switches so users decide which apps XOVIX may control.
     Default policy: allowed (True) unless explicitly turned OFF by the user.
     """
 

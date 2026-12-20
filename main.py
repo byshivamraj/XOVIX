@@ -78,9 +78,9 @@ def get_webrtc():
                 WEBRTC_MGR = WebRTCScreenManager()
     return WEBRTC_MGR
 
-LAST_HUD_STATUS = "Diablo is ready."
+LAST_HUD_STATUS = "XOVIX is ready."
 LAST_AVATAR_STATE = "idle"
-CURRENT_THEME = "abyss"
+CURRENT_THEME = "xovix"
 _AVATAR_SHOWN = False
 PENDING_CONFIRM: dict | None = None
 _CONFIRM_LOCK = threading.Lock()
@@ -144,28 +144,94 @@ def _hide_avatar_native():
     _AVATAR_SHOWN = False
 
 
+_SHELL_WINDOW_CLASSES = {
+    "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW",
+    "Windows.UI.Core.CoreWindow", "TaskListThumbnailWnd",
+    "XamlExplorerHostIslandWindow", "MultitaskingViewFrame",
+    "NotifyIconOverflowWindow", "#32768", "ForegroundStaging",
+}
+
+
+class _RECT(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+
+def _window_covers_target(fg_hwnd: int, main_hwnd: int) -> bool:
+    """Returns True when another app's window is maximized or covers >= 65% of XOVIX's window."""
+    if not fg_hwnd or fg_hwnd == main_hwnd:
+        return False
+    # Ignore XOVIX's own windows (Mini-Avatar, dialogs)
+    fg_pid = ctypes.c_ulong(0)
+    user32.GetWindowThreadProcessId(fg_hwnd, ctypes.byref(fg_pid))
+    if int(fg_pid.value) == os.getpid():
+        return False
+    if not user32.IsWindowVisible(fg_hwnd):
+        return False
+    cls_buf = ctypes.create_unicode_buffer(128)
+    user32.GetClassNameW(fg_hwnd, cls_buf, 128)
+    if cls_buf.value in _SHELL_WINDOW_CLASSES:
+        return False
+    if user32.IsZoomed(fg_hwnd):
+        return True
+    mr, fr = _RECT(), _RECT()
+    if not user32.GetWindowRect(main_hwnd, ctypes.byref(mr)) or not user32.GetWindowRect(fg_hwnd, ctypes.byref(fr)):
+        return False
+    mw = max(1, mr.right - mr.left)
+    mh = max(1, mr.bottom - mr.top)
+    ix = max(0, min(mr.right, fr.right) - max(mr.left, fr.left))
+    iy = max(0, min(mr.bottom, fr.bottom) - max(mr.top, fr.top))
+    if (ix * iy) / float(mw * mh) >= 0.65:
+        return True
+    # Also detect borderless fullscreen games/videos covering >= 85% of the primary screen
+    sw = max(1, user32.GetSystemMetrics(0))
+    sh = max(1, user32.GetSystemMetrics(1))
+    fw = max(0, fr.right - fr.left)
+    fh = max(0, fr.bottom - fr.top)
+    return (fw * fh) / float(sw * sh) >= 0.85
+
+
 def _minimize_watcher_loop():
-    """Bulletproof Win32 IsIconic() watcher — opens draggable always-on-top avatar whenever minimized!"""
-    prev_min = False
+    """Shows draggable always-on-top Mini-Avatar when minimized OR covered by another maximized/fullscreen app!"""
+    global _AVATAR_SHOWN
+    prev_shown_reason = ""
+    cover_since = 0.0
     while not _STOP_WATCHERS:
         try:
-            main_hwnd = _find_hwnd_by_title("DIABLO AI")
+            main_hwnd = _find_hwnd_by_title("XOVIX")
             if main_hwnd:
                 is_min = bool(user32.IsIconic(main_hwnd))
-                if is_min and not prev_min:
-                    prev_min = True
-                    _show_avatar_native(reset_corner=False)
-                elif not is_min and prev_min:
-                    prev_min = False
-                    _hide_avatar_native()
+                fg = int(user32.GetForegroundWindow() or 0)
+                now = time.monotonic()
+
+                if is_min:
+                    cover_since = 0.0
+                    if not _AVATAR_SHOWN:
+                        prev_shown_reason = "min"
+                        _show_avatar_native(reset_corner=False)
+                elif fg == main_hwnd:
+                    cover_since = 0.0
+                    if _AVATAR_SHOWN:
+                        prev_shown_reason = ""
+                        _hide_avatar_native()
+                elif _window_covers_target(fg, main_hwnd):
+                    if cover_since == 0.0:
+                        cover_since = now
+                    elif (now - cover_since) >= 0.45 and not _AVATAR_SHOWN:
+                        prev_shown_reason = "cover"
+                        _show_avatar_native(reset_corner=False)
+                else:
+                    cover_since = 0.0
+                    # If another small non-covering app was closed/moved away while we auto-showed for cover, keep avatar until XOVIX is focused
+                    if prev_shown_reason == "cover" and not _AVATAR_SHOWN:
+                        prev_shown_reason = ""
         except Exception:
             pass
-        time.sleep(0.20)
+        time.sleep(0.22)
 
 
 def _ui_set_speaking(active: bool):
     lvl = 0.65 if active else 0.0
-    _eval_js("main", f"window.diabloUI && window.diabloUI.setSpeaking && window.diabloUI.setSpeaking({'true' if active else 'false'}, {lvl});")
+    _eval_js("main", f"window.xovixUI && window.xovixUI.setSpeaking && window.xovixUI.setSpeaking({'true' if active else 'false'}, {lvl});")
     state = "speaking" if active else ("listening" if (LISTENER and LISTENER.running) else "idle")
     _set_avatar_state(state)
 
@@ -181,7 +247,7 @@ def _ui_set_subtitle(msg: str, state: str | None = None):
     global LAST_HUD_STATUS
     LAST_HUD_STATUS = str(msg)
     safe_msg = json.dumps(LAST_HUD_STATUS)
-    _eval_js("main", f"window.diabloUI && window.diabloUI.setSubtitle && window.diabloUI.setSubtitle({safe_msg});")
+    _eval_js("main", f"window.xovixUI && window.xovixUI.setSubtitle && window.xovixUI.setSubtitle({safe_msg});")
     if MINI_AVATAR is not None:
         if state:
             MINI_AVATAR.set_state(state, LAST_HUD_STATUS)
@@ -191,7 +257,7 @@ def _ui_set_subtitle(msg: str, state: str | None = None):
 
 def _ui_push_toast(title: str, message: str, kind: str = "info"):
     payload = json.dumps({"title": title, "message": message, "kind": kind})
-    _eval_js("main", f"window.diabloUI && window.diabloUI.showToast && window.diabloUI.showToast({payload});")
+    _eval_js("main", f"window.xovixUI && window.xovixUI.showToast && window.xovixUI.showToast({payload});")
     _set_avatar_state("alert", f"{title}: {message}")
 
 
@@ -242,13 +308,13 @@ def _request_confirmation(prompt: str, act: dict) -> bool:
     with _CONFIRM_LOCK:
         PENDING_CONFIRM = {"id": cid, "prompt": prompt, "action": str(act.get("action", "")), "event": ev, "holder": holder}
     payload = json.dumps({"id": cid, "prompt": prompt, "action": str(act.get("action", ""))})
-    _eval_js("main", f"window.diabloUI && window.diabloUI.showConfirm && window.diabloUI.showConfirm({payload});")
+    _eval_js("main", f"window.xovixUI && window.xovixUI.showConfirm && window.xovixUI.showConfirm({payload});")
     _set_avatar_state("alert", f"Confirm: {prompt}")
     ev.wait(timeout=45.0)
     with _CONFIRM_LOCK:
         if PENDING_CONFIRM and PENDING_CONFIRM["id"] == cid:
             PENDING_CONFIRM = None
-    _eval_js("main", "window.diabloUI && window.diabloUI.hideConfirm && window.diabloUI.hideConfirm();")
+    _eval_js("main", "window.xovixUI && window.xovixUI.hideConfirm && window.xovixUI.hideConfirm();")
     return bool(holder["approved"])
 
 
@@ -264,31 +330,31 @@ def _resolve_confirmation(cid: str, approved: bool) -> dict:
 def _handle_custom_action(act: dict) -> str:
     global CURRENT_THEME
     t = str(act.get("action", "")).lower().strip()
-    if t in ("create_reminder", "list_reminders", "delete_reminder"):
+    if t in ("create_reminder", "update_reminder", "list_reminders", "delete_reminder"):
         return get_hub().handle_action(act)
     if t == "set_theme":
-        theme = str(act.get("target") or "abyss").lower().strip()
-        if theme not in ("abyss", "cyber", "obsidian", "emerald", "inferno"):
-            theme = "abyss"
+        theme = str(act.get("target") or "xovix").lower().strip()
+        if theme not in ("xovix", "astra", "nexus", "emerald", "plasma"):
+            theme = "xovix"
         CURRENT_THEME = theme
         _save_user_config_json({"theme": theme})
-        _eval_js("main", f"window.diabloUI && window.diabloUI.setTheme && window.diabloUI.setTheme({json.dumps(theme)});")
+        _eval_js("main", f"window.xovixUI && window.xovixUI.setTheme && window.xovixUI.setTheme({json.dumps(theme)});")
         if MINI_AVATAR is not None:
             MINI_AVATAR.set_theme(theme)
         return f"Switched style to {theme.upper()}."
     if t == "set_shape":
-        shape = str(act.get("target") or "DEVIL_FACE").upper().strip()
-        _eval_js("main", f"window.DiabloGraphics && window.DiabloGraphics.setShape && window.DiabloGraphics.setShape({json.dumps(shape)});")
+        shape = str(act.get("target") or "CORE").upper().strip()
+        _eval_js("main", f"window.XovixGraphics && window.XovixGraphics.setShape && window.XovixGraphics.setShape({json.dumps(shape)});")
         return f"Switched 3D mode to {shape}."
     if t == "toggle_mini_avatar":
         api_instance.set_mini_avatar(bool(act.get("enable", True)))
         return "Mini-avatar updated."
     if t == "open_hub":
         tab = str(act.get("tab") or act.get("target") or "apps").lower().strip()
-        _eval_js("main", f"window.diabloUI && window.diabloUI.openHub && window.diabloUI.openHub({json.dumps(tab)});")
+        _eval_js("main", f"window.xovixUI && window.xovixUI.openHub && window.xovixUI.openHub({json.dumps(tab)});")
         return f"Opened {tab}."
     if t == "open_remote":
-        _eval_js("main", "window.diabloUI && window.diabloUI.openRemote && window.diabloUI.openRemote();")
+        _eval_js("main", "window.xovixUI && window.xovixUI.openRemote && window.xovixUI.openRemote();")
         return "Opened phone remote."
     if t == "toggle_cam":
         res = api_instance.toggle_hand_cam(bool(act.get("enable", True)))
@@ -333,11 +399,13 @@ def get_agent():
     if AGENT is None:
         with _AGENT_LOCK:
             if AGENT is None:
-                from core.agent_loop import DiabloAgent
-                AGENT = DiabloAgent(
-                    max_steps=12,
+                from core.agent_loop import XovixAgent
+                AGENT = XovixAgent(
+                    max_steps=10,
                     custom_action_handler=_handle_custom_action,
                     confirm_handler=_request_confirmation,
+                    on_notice=lambda title, msg: _ui_push_toast(title, msg, kind="warn"),
+                    speaker_getter=get_speaker,
                 )
                 if HUB is not None and HUB.memory is None:
                     HUB.memory = AGENT.memory
@@ -349,16 +417,16 @@ def get_speaker():
     if SPEAKER is None:
         with _SPEAKER_LOCK:
             if SPEAKER is None:
-                from voice.speaker import DiabloSpeaker
-                SPEAKER = DiabloSpeaker(
+                from voice.speaker import XovixSpeaker
+                SPEAKER = XovixSpeaker(
                     on_speaking_change=_ui_set_speaking,
-                    on_notice=lambda title, msg: _ui_push_toast(title, msg, kind="info"),
+                    on_notice=lambda title, msg: _ui_push_toast(title, msg, kind="warn"),
                 )
     return SPEAKER
 
 
 def _on_wake_word(cmd_after_wake: str = ""):
-    """Pauses/ducks active songs immediately on 'Diablo' wake word (skips pre-toggle for media/volume commands)."""
+    """Pauses/ducks active songs immediately on 'Xovix' wake word (skips pre-toggle for media/volume commands)."""
     tail_low = (cmd_after_wake or "").lower().strip()
     media_or_vol_words = (
         "pause", "stop", "play", "resume", "next", "previous", "prev", "skip",
@@ -371,7 +439,7 @@ def _on_wake_word(cmd_after_wake: str = ""):
             if res.get("paused"):
                 print("[WAKE] Paused playing media cleanly.")
             elif res.get("ducked"):
-                print("[WAKE] Ducked active audio temporarily so Diablo hears command.")
+                print("[WAKE] Ducked active audio temporarily so XOVIX hears command.")
         except Exception:
             pass
     if not tail_low:
@@ -384,10 +452,10 @@ def get_listener():
         with _LISTENER_LOCK:
             if LISTENER is None:
                 from control.os_actions import get_system_audio_peak
-                from voice.listener import DiabloListener
+                from voice.listener import XovixListener
                 sp = get_speaker()
                 ag = get_agent()
-                LISTENER = DiabloListener(
+                LISTENER = XovixListener(
                     on_heard=_dispatch_command,
                     is_speaking_fn=lambda: sp.is_speaking,
                     on_barge_in=lambda: interrupt_current_work("Listening..."),
@@ -502,10 +570,16 @@ def _clean_for_speech(text: str) -> str:
     s = _re.sub(r"https?://\S+", "", s)
     s = _re.sub(r"[`*_#]+", "", s)
     s = _re.sub(r"\s+", " ", s).strip()
-    # Keep first crisp sentence max (120 chars) for snappy voice replies!
+    # Keep up to 2 short crisp sentences (max 220 chars) so voice replies don't chop off the second half!
     parts = _re.split(r"(?<=[.!?।])\s+", s)
-    spoken = " ".join(parts[:1]).strip() if len(parts[0]) >= 18 else " ".join(parts[:2]).strip()
-    return spoken[:120]
+    if len(parts) >= 2 and len(" ".join(parts[:2])) <= 220:
+        spoken = " ".join(parts[:2]).strip()
+    else:
+        spoken = parts[0].strip()
+    if len(spoken) > 220:
+        cut = spoken[:220].rsplit(" ", 1)[0].rstrip(",;:-")
+        spoken = cut + "."
+    return spoken
 
 
 def _run_agent_task(text: str, seq: int | None = None, cancel_event: threading.Event | None = None):
@@ -557,6 +631,8 @@ def _run_agent_task(text: str, seq: int | None = None, cancel_event: threading.E
 
         is_err = reply.lower().startswith(("that step failed", "yeh step complete nahi", "i couldn't reach"))
         _ui_set_subtitle(reply, state="error" if is_err else "success")
+        if is_err:
+            _ui_push_toast("Action Failed", reply[:160], kind="error")
 
         silent_triggers = ("scroll", "page down", "page up", "niche", "upar", "move cursor", "wait", "click", "dabao", "close tab", "mute", "unmute", "volume up", "volume down")
         low_cmd = clean_text.lower().strip()
@@ -599,7 +675,7 @@ def verify_api_key(provider: str, api_key: str) -> tuple[bool, str]:
     if len(key) < 12:
         return False, "API key is too short."
     base_hdrs = {
-        "User-Agent": "DiabloAI/1.0 (Windows NT 10.0; Win64; x64)",
+        "User-Agent": "Xovix/1.0 (Windows NT 10.0; Win64; x64)",
         "Accept": "application/json",
     }
     try:
@@ -637,19 +713,20 @@ def verify_api_key(provider: str, api_key: str) -> tuple[bool, str]:
 
 def _get_guide_pdf_path() -> str:
     for root in (get_app_dir(), get_bundle_dir()):
-        cand = os.path.join(root, "ui", "assets", "Diablo_AI_API_Key_Guide.pdf")
+        cand = os.path.join(root, "ui", "assets", "Xovix_API_Key_Guide.pdf")
         if os.path.exists(cand):
             return cand
     return ""
 
 
-class DiabloAPI:
+class XovixAPI:
     def get_user_config(self) -> dict:
         global CURRENT_THEME
         cfg = _load_user_config_json()
         env = load_env_dict()
         username = str(cfg.get("username", "")).strip()
-        CURRENT_THEME = str(cfg.get("theme", "abyss")).lower().strip() or "abyss"
+        raw_theme = str(cfg.get("theme", "xovix")).lower().strip() or "xovix"
+        CURRENT_THEME = raw_theme if raw_theme in ("xovix", "astra", "nexus", "emerald", "plasma") else "xovix"
 
         has_gemini = len(env.get("GEMINI_API_KEY", "")) >= 12
         has_deepseek = len(env.get("DEEPSEEK_API_KEY", "")) >= 12
@@ -666,9 +743,9 @@ class DiabloAPI:
             "voice_provider": vp if vp in ("auto", "gemini", "edge") else "auto",
             "gemini_tts_voice": env.get("GEMINI_TTS_VOICE", "Charon") or "Charon",
             "gemini_tts_model": env.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-lite-tts") or "gemini-3.8-flash-lite-tts",
-            "edge_voice_en": env.get("DIABLO_VOICE", "en-US-BrianMultilingualNeural") or "en-US-BrianMultilingualNeural",
-            "edge_voice_hi": env.get("DIABLO_HINDI_VOICE", "hi-IN-MadhurNeural") or "hi-IN-MadhurNeural",
-            "tone": env.get("DIABLO_TONE", "natural"),
+            "edge_voice_en": env.get("XOVIX_VOICE", "en-US-BrianMultilingualNeural") or "en-US-BrianMultilingualNeural",
+            "edge_voice_hi": env.get("XOVIX_HINDI_VOICE", "hi-IN-MadhurNeural") or "hi-IN-MadhurNeural",
+            "tone": env.get("XOVIX_TONE", "natural"),
             "camera_index": env.get("CAMERA_INDEX", "0"),
             "wake_only": env.get("WAKE_ONLY", "false").lower() == "true",
             "has_gemini": has_gemini,
@@ -718,11 +795,15 @@ class DiabloAPI:
         if vp not in ("auto", "gemini", "edge"):
             vp = "auto"
 
+        prev_prov = str(env.get("AI_PROVIDER", "auto")).lower()
+        new_prov = str(p.get("ai_provider") or prev_prov or "auto").lower()
+        prev_cam = str(env.get("CAMERA_INDEX", "0"))
+        new_cam = str(p.get("camera_index") if p.get("camera_index") not in (None, "") else prev_cam)
         updates: dict[str, str | None] = {
-            "AI_PROVIDER": str(p.get("ai_provider") or env.get("AI_PROVIDER") or "auto").lower(),
+            "AI_PROVIDER": new_prov,
             "VOICE_PROVIDER": vp,
-            "DIABLO_TONE": str(p.get("tone") or env.get("DIABLO_TONE") or "natural").lower(),
-            "CAMERA_INDEX": str(p.get("camera_index") if p.get("camera_index") not in (None, "") else env.get("CAMERA_INDEX", "0")),
+            "XOVIX_TONE": str(p.get("tone") or env.get("XOVIX_TONE") or "natural").lower(),
+            "CAMERA_INDEX": new_cam,
             "WAKE_ONLY": "true" if p.get("wake_only") else "false",
             # Cleanly drop legacy ElevenLabs env entries when saving
             "ELEVENLABS_API_KEY": None,
@@ -741,9 +822,9 @@ class DiabloAPI:
         if p.get("gemini_tts_model"):
             updates["GEMINI_TTS_MODEL"] = str(p.get("gemini_tts_model")).strip()
         if p.get("edge_voice_en"):
-            updates["DIABLO_VOICE"] = str(p.get("edge_voice_en")).strip()
+            updates["XOVIX_VOICE"] = str(p.get("edge_voice_en")).strip()
         if p.get("edge_voice_hi"):
-            updates["DIABLO_HINDI_VOICE"] = str(p.get("edge_voice_hi")).strip()
+            updates["XOVIX_HINDI_VOICE"] = str(p.get("edge_voice_hi")).strip()
         update_env_values(updates)
 
         if LISTENER is not None:
@@ -762,15 +843,38 @@ class DiabloAPI:
             cfg_updates["password_salt"] = pw_salt
 
         _save_user_config_json(cfg_updates)
-        get_agent().memory.set_user_name(username)
-        return {"ok": True, "message": "Saved." + (" " + " ".join(warnings) if warnings else ""), "config": self.get_user_config()}
+        ag = get_agent()
+        ag.memory.set_user_name(username)
+        if new_prov != prev_prov:
+            ag.brain.last_engine_used = f"{new_prov.upper()} (PRIMARY)" if new_prov != "auto" else ag.brain.get_thinking_tier()
+        cam_restarted = False
+        if new_cam != prev_cam and CURSOR_CTRL is not None and CURSOR_CTRL.running:
+            cam_restarted = CURSOR_CTRL.restart_if_running()
+        return {
+            "ok": True,
+            "message": "Saved." + (" " + " ".join(warnings) if warnings else ""),
+            "cam_restarted": cam_restarted,
+            "config": self.get_user_config(),
+        }
+
+    def list_cameras(self) -> dict:
+        try:
+            return {"ok": True, "cameras": get_cursor().list_cameras()}
+        except Exception as e:
+            return {"ok": False, "cameras": [{"index": 0, "label": "Camera 0 (Default)", "ok": False}], "error": str(e)}
+
+    def test_camera(self, index: int = 0) -> dict:
+        try:
+            return get_cursor().test_camera(int(index))
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
 
     def test_voice(self, lang: str = "en", overrides=None) -> dict:
         sp = get_speaker()
         txt = (
-            "Namaste! Diablo bol raha hoon, meri awaaz bilkul clear aa rahi hai na?"
+            "Namaste! Xovix bol raha hoon, meri awaaz bilkul clear aa rahi hai na?"
             if lang == "hi"
-            else "Hey! This is Diablo. My voice is working properly now."
+            else "Hey! This is Xovix. My voice is working properly now."
         )
         ok, prov, err = sp.speak_and_report(txt, timeout=18.0, overrides=overrides if isinstance(overrides, dict) else None)
         return {"ok": ok, "text": txt, "provider": prov, "error": err}
@@ -783,9 +887,9 @@ class DiabloAPI:
 
     def set_theme(self, theme: str) -> dict:
         global CURRENT_THEME
-        t = (theme or "abyss").lower().strip()
-        if t not in ("abyss", "cyber", "obsidian", "emerald", "inferno"):
-            t = "abyss"
+        t = (theme or "xovix").lower().strip()
+        if t not in ("xovix", "astra", "nexus", "emerald", "plasma"):
+            t = "xovix"
         CURRENT_THEME = t
         _save_user_config_json({"theme": t})
         if MINI_AVATAR is not None:
@@ -824,14 +928,14 @@ class DiabloAPI:
                 if MINI_AVATAR is not None:
                     MINI_AVATAR.set_mic(True)
                 _set_avatar_state("listening", "Listening...")
-                _eval_js("main", "window.diabloUI && window.diabloUI.syncMicState && window.diabloUI.syncMicState(true);")
+                _eval_js("main", "window.xovixUI && window.xovixUI.syncMicState && window.xovixUI.syncMicState(true);")
                 return {"active": True, "error": ""}
             lst.stop()
             restore_ducked_audio()
             if MINI_AVATAR is not None:
                 MINI_AVATAR.set_mic(False)
             _set_avatar_state("idle")
-            _eval_js("main", "window.diabloUI && window.diabloUI.syncMicState && window.diabloUI.syncMicState(false);")
+            _eval_js("main", "window.xovixUI && window.xovixUI.syncMicState && window.xovixUI.syncMicState(false);")
             return {"active": False, "error": ""}
         except Exception as e:
             return {"active": False, "error": str(e)}
@@ -861,7 +965,7 @@ class DiabloAPI:
     # ---------- MINI-AVATAR ----------
     def set_mini_avatar(self, show: bool) -> dict:
         try:
-            main_hwnd = _find_hwnd_by_title("DIABLO AI")
+            main_hwnd = _find_hwnd_by_title("XOVIX")
             if show:
                 if main_hwnd:
                     user32.ShowWindow(main_hwnd, 6)  # SW_MINIMIZE
@@ -902,9 +1006,13 @@ class DiabloAPI:
     def hub_set_bulk_permissions(self, allowed: bool) -> dict:
         return get_hub().set_bulk_permissions(allowed)
 
+    def get_voice_automation_status(self) -> dict:
+        from control.automations import detect_virtual_mic
+        return detect_virtual_mic()
+
     def hub_open_app(self, target: str) -> dict:
         if not APP_PERMS.is_allowed(target):
-            return {"ok": False, "message": f"{target} is turned OFF. Turn it ON first to let Diablo open it."}
+            return {"ok": False, "message": f"{target} is turned OFF. Turn it ON first to let XOVIX open it."}
         return {"ok": True, "message": open_official_app(target)}
 
     # ---------- MEMORY INSPECTOR ----------
@@ -968,7 +1076,7 @@ class DiabloAPI:
             return {"ok": False, "error": "Guide PDF not found."}
         if external:
             try:
-                tmp_dst = os.path.join(tempfile.gettempdir(), "Diablo_AI_API_Key_Guide.pdf")
+                tmp_dst = os.path.join(tempfile.gettempdir(), "Xovix_API_Key_Guide.pdf")
                 shutil.copyfile(pdf_path, tmp_dst)
                 os.startfile(tmp_dst)
             except Exception as e:
@@ -983,7 +1091,7 @@ class DiabloAPI:
         if not os.path.exists(dl_dir):
             dl_dir = os.path.join(os.path.expanduser("~"), "Desktop")
         os.makedirs(dl_dir, exist_ok=True)
-        dst = os.path.join(dl_dir, "Diablo_AI_API_Key_Guide.pdf")
+        dst = os.path.join(dl_dir, "Xovix_API_Key_Guide.pdf")
         try:
             shutil.copyfile(pdf_path, dst)
             return {"ok": True, "path": dst}
@@ -1009,7 +1117,7 @@ class DiabloAPI:
         os._exit(0)
 
 
-api_instance = DiabloAPI()
+api_instance = XovixAPI()
 
 
 _AUDIO_CACHE = {"ts": 0.0, "val": {"ok": False, "volume": None, "muted": None}}
@@ -1198,7 +1306,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
     def _extract_token(self, qs: dict) -> str:
         if qs.get("token"):
             return str(qs["token"][0])
-        hdr = self.headers.get("X-Diablo-Token", "")
+        hdr = self.headers.get("X-Xovix-Token", "") or self.headers.get("X-Diablo-Token", "")
         if hdr:
             return hdr.strip()
         raw_cookie = self.headers.get("Cookie", "")
@@ -1206,8 +1314,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
             try:
                 c = SimpleCookie()
                 c.load(raw_cookie)
-                if "diablo_token" in c:
-                    return c["diablo_token"].value
+                if "xovix_token" in c:
+                    return c["xovix_token"].value
             except Exception:
                 pass
         return ""
@@ -1219,10 +1327,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
         origin = (self.headers.get("Origin") or "").strip()
         host = (self.headers.get("Host") or "").strip().lower()
         allowed = ""
-        if origin in ("null", "http://127.0.0.1", "http://localhost") or origin.startswith((
-            f"http://127.0.0.1:{REMOTE_PORT}",
-            f"http://localhost:{REMOTE_PORT}",
-        )):
+        # Allow ANY loopback port so PyWebView's random http_server port can fetch /api/hands & /cursor_feed cleanly!
+        if origin in ("null", "http://127.0.0.1", "http://localhost", "http://[::1]"):
+            allowed = origin
+        elif origin.startswith(("http://127.0.0.1:", "http://localhost:", "http://[::1]:")):
             allowed = origin
         elif origin and host and origin.lower().endswith(f"://{host}"):
             allowed = origin
@@ -1230,7 +1338,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", allowed)
             self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Diablo-Token")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Xovix-Token")
 
     def _send_json(self, payload: dict, status: int = 200):
         raw = json.dumps(payload).encode("utf-8")
@@ -1268,6 +1376,22 @@ class RemoteHandler(BaseHTTPRequestHandler):
     def _handle_get(self):
         global _CAM_STREAM_GEN, _SCREEN_STREAM_GEN
         path, qs = self._parsed()
+        if path == "/assets/xovix_logo.png":
+            lp = get_ui_file(os.path.join("assets", "xovix_logo.png"))
+            if os.path.exists(lp):
+                with open(lp, "rb") as f:
+                    body = f.read()
+                self.send_response(200)
+                self._send_cors()
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+            return
         if path in ("/", "/remote"):
             remote_path = get_ui_file("remote.html")
             if os.path.exists(remote_path):
@@ -1277,7 +1401,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 self._send_cors()
                 tok = qs.get("token", [""])[0]
                 if tok and REMOTE_MGR.verify_token(tok):
-                    self.send_header("Set-Cookie", f"diablo_token={tok}; Path=/; SameSite=Lax; HttpOnly")
+                    self.send_header("Set-Cookie", f"xovix_token={tok}; Path=/; SameSite=Lax; HttpOnly")
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store, must-revalidate")
                 self.send_header("Content-Length", str(len(body)))
@@ -1522,7 +1646,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 body = json.dumps({"ok": True}).encode("utf-8")
                 self.send_response(200)
                 self._send_cors()
-                self.send_header("Set-Cookie", f"diablo_token={pin}; Path=/; SameSite=Lax; HttpOnly")
+                self.send_header("Set-Cookie", f"xovix_token={pin}; Path=/; SameSite=Lax; HttpOnly")
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -1659,11 +1783,11 @@ def main():
     global MAIN_WINDOW, MINI_AVATAR, CURRENT_THEME
     # Pre-load saved style BEFORE creating window so user's layout appears immediately on reopen!
     saved_cfg = _load_user_config_json()
-    saved_theme = str(saved_cfg.get("theme", "abyss")).lower().strip()
-    CURRENT_THEME = saved_theme if saved_theme in ("abyss", "cyber", "obsidian", "emerald", "inferno") else "abyss"
+    saved_theme = str(saved_cfg.get("theme", "xovix")).lower().strip()
+    CURRENT_THEME = saved_theme if saved_theme in ("xovix", "astra", "nexus", "emerald", "plasma") else "xovix"
     _THEME_BG = {
-        "abyss": "#050102", "cyber": "#010408", "obsidian": "#030303",
-        "emerald": "#000604", "inferno": "#040100",
+        "xovix": "#060b14", "astra": "#030a14", "nexus": "#090a0f",
+        "emerald": "#020e0b", "plasma": "#070414",
     }
 
     threading.Thread(target=start_remote_server, daemon=True).start()
@@ -1682,13 +1806,13 @@ def main():
 
     ui_path = get_ui_path()
     MAIN_WINDOW = webview.create_window(
-        title="DIABLO AI",
+        title="XOVIX",
         url=ui_path,
         js_api=api_instance,
         width=1280,
         height=760,
         min_size=(900, 600),
-        background_color=_THEME_BG.get(CURRENT_THEME, "#050102"),
+        background_color=_THEME_BG.get(CURRENT_THEME, "#060b14"),
         resizable=True,
     )
 
@@ -1723,8 +1847,8 @@ def main():
             except Exception:
                 pass
             return
-        # Immediately enforce saved style on every main window load (no abyss reset!)
-        _eval_js("main", f"window.diabloUI && window.diabloUI.setTheme && window.diabloUI.setTheme({json.dumps(CURRENT_THEME)});")
+        # Immediately enforce saved style on every main window load (no default reset!)
+        _eval_js("main", f"window.xovixUI && window.xovixUI.setTheme && window.xovixUI.setTheme({json.dumps(CURRENT_THEME)});")
 
     try:
         MAIN_WINDOW.events.loaded += _guard_external_navigation
