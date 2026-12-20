@@ -7,219 +7,408 @@
   <link rel="stylesheet" href="css/style.css" />
   <script src="js/three.min.js"></script>
 </head>
-<body>
+<body data-theme="abyss">
   <div class="crt-scanlines"></div>
   <canvas id="blood-canvas"></canvas>
   <canvas id="diablo-canvas"></canvas>
 
-  <!-- Strict Login / Settings Overlay -->
-  <div id="login-overlay" class="modal-overlay">
-    <form id="login-form" class="modal-card">
-      <h2>DIABLO <span>AI</span></h2>
-      <p class="modal-sub">OPERATOR IDENTITY & DUAL AI ENGINES REQUIRED</p>
+  <!-- Toast Stack -->
+  <div id="toast-stack" class="toast-stack"></div>
 
-      <label for="login-username">OPERATOR NAME *</label>
-      <input type="text" id="login-username" placeholder="Enter your name..." required autocomplete="off" />
+  <!-- Optional Local Password Lock Screen (ONLY shown if user set a password!) -->
+  <div id="lock-overlay" class="modal-overlay hidden" style="z-index:55;">
+    <form id="lock-form" class="modal-card confirm-card">
+      <h2>DIABLO <span>LOCKED</span></h2>
+      <p class="modal-sub">ENTER YOUR USERNAME &amp; PASSWORD</p>
+      <input type="text" id="lock-user" placeholder="Username" autocomplete="off" required />
+      <input type="password" id="lock-pass" placeholder="Password" autocomplete="off" required />
+      <p id="lock-error" class="modal-error"></p>
+      <button type="submit" class="primary-btn">UNLOCK</button>
+    </form>
+  </div>
 
-      <label for="login-gemini-key">GOOGLE GEMINI API KEY (VISION & ACTIONS) *</label>
-      <input type="password" id="login-gemini-key" placeholder="Enter Gemini API key..." required autocomplete="off" />
-
-      <label for="login-deepseek-key">DEEPSEEK API KEY (REASONING & CHAT) *</label>
-      <input type="password" id="login-deepseek-key" placeholder="Enter DeepSeek API key (sk-...)..." required autocomplete="off" />
-
-      <label for="login-groq-key">GROQ API KEY (OPTIONAL - ULTRA-FAST & 18+ UNCENSORED)</label>
-      <input type="password" id="login-groq-key" placeholder="Enter Groq API key (gsk_...)..." autocomplete="off" />
-
-      <div class="guide-banner">
-        <div class="guide-banner-text">
-          <strong>NEED API KEYS?</strong>
-          <span>View step-by-step guide for Gemini, DeepSeek &amp; Groq + security rules.</span>
-        </div>
-        <button type="button" id="btn-open-guide" class="guide-btn">PDF GUIDE</button>
+  <!-- Confirmation Gate -->
+  <div id="confirm-overlay" class="modal-overlay hidden" style="z-index:50;">
+    <div class="modal-card confirm-card">
+      <h2>CONFIRM <span>ACTION</span></h2>
+      <p id="confirm-prompt" class="confirm-prompt">Approve this action?</p>
+      <div class="modal-actions">
+        <button type="button" id="btn-confirm-yes" class="primary-btn">APPROVE</button>
+        <button type="button" id="btn-confirm-no" class="secondary-btn">CANCEL</button>
       </div>
-      <p class="security-tip">&#9888; SECURITY PRECAUTION: Never share your API keys, screenshots, or <code>.env</code> with anyone.</p>
+    </div>
+  </div>
+
+  <!-- Clean 2-Tab Setup / Settings Modal (NO Gmail lock!) -->
+  <div id="login-overlay" class="modal-overlay">
+    <form id="login-form" class="modal-card settings-card">
+      <h2>DIABLO <span>SETTINGS</span></h2>
+      <p class="modal-sub">USERNAME + OPTIONAL PASSWORD • ANY 1 AI KEY WORKS</p>
+
+      <div class="modal-tabs" id="settings-tabs">
+        <button type="button" class="tab-btn active" data-stab="ai">ACCOUNT &amp; KEYS</button>
+        <button type="button" class="tab-btn" data-stab="voice">VOICE &amp; STYLE</button>
+      </div>
+
+      <div class="tab-pane active" data-spane="ai">
+        <div class="grid-2">
+          <div>
+            <label for="login-username">USERNAME *</label>
+            <input type="text" id="login-username" placeholder="Your name..." required autocomplete="off" />
+          </div>
+          <div>
+            <label for="cfg-local-pass">LOCAL PASSWORD (OPTIONAL)</label>
+            <input type="password" id="cfg-local-pass" placeholder="Leave blank = no lock" autocomplete="off" />
+          </div>
+        </div>
+        <label class="checkbox-row hidden" id="clear-pw-row">
+          <input type="checkbox" id="cfg-clear-pass" />
+          <span>Remove existing password lock</span>
+        </label>
+
+        <div class="grid-2">
+          <div>
+            <label for="login-gemini-key">GEMINI KEY (VISION + SCREEN)</label>
+            <input type="password" id="login-gemini-key" placeholder="AIza... (recommended)" autocomplete="off" />
+          </div>
+          <div>
+            <label for="login-groq-key">GROQ KEY (FAST + WHISPER MIC)</label>
+            <input type="password" id="login-groq-key" placeholder="gsk_... (recommended)" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label for="login-deepseek-key">DEEPSEEK KEY (OPTIONAL BACKUP)</label>
+            <input type="password" id="login-deepseek-key" placeholder="sk-... (optional)" autocomplete="off" />
+          </div>
+          <div>
+            <label for="cfg-ai-provider">PRIMARY ENGINE</label>
+            <select id="cfg-ai-provider">
+              <option value="auto">Auto (Fastest Failover)</option>
+              <option value="groq">Groq First</option>
+              <option value="gemini">Gemini First</option>
+              <option value="deepseek">DeepSeek First</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label for="cfg-tone">TALKING STYLE</label>
+            <select id="cfg-tone">
+              <option value="natural">Natural &amp; Normal</option>
+              <option value="casual">Casual Friendly</option>
+              <option value="short">Short &amp; Direct</option>
+            </select>
+          </div>
+          <div>
+            <label for="cfg-cam-index">WEBCAM</label>
+            <select id="cfg-cam-index">
+              <option value="0">Camera 0 (Default)</option>
+              <option value="1">Camera 1</option>
+              <option value="2">Camera 2</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="guide-banner">
+          <div class="guide-banner-text">
+            <strong>NEED API KEYS?</strong>
+            <span>Quick links &amp; PDF guide for Gemini, Groq &amp; DeepSeek (Gemini also gives free Studio Voice!).</span>
+          </div>
+          <button type="button" id="btn-open-guide" class="guide-btn">PDF GUIDE</button>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="cfg-skip-verify" />
+          <span>Save offline without verifying keys</span>
+        </label>
+      </div>
+
+      <div class="tab-pane" data-spane="voice">
+        <label for="cfg-voice-provider">VOICE ENGINE</label>
+        <select id="cfg-voice-provider">
+          <option value="auto">Auto (Gemini 3.8 Studio TTS → Free Edge-TTS)</option>
+          <option value="gemini">Gemini 3.8 Studio TTS (Uses Gemini Key)</option>
+          <option value="edge">Free Edge-TTS (Unlimited &amp; Fastest)</option>
+        </select>
+
+        <div class="grid-2">
+          <div>
+            <label for="cfg-gemini-voice">GEMINI STUDIO VOICE (EN + HI)</label>
+            <select id="cfg-gemini-voice">
+              <option value="Charon">Charon (Deep Male)</option>
+              <option value="Fenrir">Fenrir (Energetic Male)</option>
+              <option value="Algenib">Algenib (Gravelly Dark Male)</option>
+              <option value="Aoede">Aoede (Warm Female)</option>
+            </select>
+          </div>
+          <div>
+            <label for="cfg-gemini-tts-model">GEMINI TTS QUALITY</label>
+            <select id="cfg-gemini-tts-model">
+              <option value="gemini-3.8-flash-lite-tts">Flash-Lite (Fastest • More Quota)</option>
+              <option value="gemini-3.8-flash-tts">Flash Studio (Ultra Quality)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label for="cfg-edge-en">FREE ENGLISH VOICE (EDGE-TTS)</label>
+            <select id="cfg-edge-en">
+              <option value="en-US-BrianMultilingualNeural">Brian (Deep Male)</option>
+              <option value="en-IN-PrabhatNeural">Prabhat (Indian Male)</option>
+              <option value="en-IN-NeerjaExpressiveNeural">Neerja (Indian Female)</option>
+            </select>
+          </div>
+          <div>
+            <label for="cfg-edge-hi">FREE HINDI VOICE (EDGE-TTS)</label>
+            <select id="cfg-edge-hi">
+              <option value="hi-IN-MadhurNeural">Madhur (Hindi Male)</option>
+              <option value="hi-IN-SwaraNeural">Swara (Hindi Female)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <button type="button" id="btn-test-voice-en" class="secondary-btn compact-btn">🔊 TEST ENGLISH</button>
+          <button type="button" id="btn-test-voice-hi" class="secondary-btn compact-btn">🔊 TEST HINDI</button>
+        </div>
+
+        <div class="guide-banner" style="margin-top:4px;">
+          <div class="guide-banner-text">
+            <strong>FREE STUDIO VOICE INCLUDED</strong>
+            <span>Your Gemini key unlocks Gemini 3.8 TTS (EN + HI). Edge-TTS fallback is 100% free &amp; unlimited.</span>
+          </div>
+          <button type="button" id="btn-open-guide-voice" class="guide-btn">PDF GUIDE</button>
+        </div>
+
+        <label class="checkbox-row" style="margin-top:4px;">
+          <input type="checkbox" id="cfg-wake-only" />
+          <span>Require saying "Diablo" before voice commands (prevents accidental triggers)</span>
+        </label>
+
+        <label style="margin-top:4px;">UI STYLE</label>
+        <div class="theme-picker">
+          <button type="button" class="theme-swatch active" data-theme-pick="abyss">ABYSS</button>
+          <button type="button" class="theme-swatch" data-theme-pick="cyber">CYBER</button>
+          <button type="button" class="theme-swatch" data-theme-pick="obsidian">OBSIDIAN</button>
+          <button type="button" class="theme-swatch" data-theme-pick="emerald">EMERALD</button>
+          <button type="button" class="theme-swatch" data-theme-pick="inferno">INFERNO</button>
+        </div>
+      </div>
 
       <p id="login-error" class="modal-error"></p>
-
       <div class="modal-actions">
-        <button type="submit" class="primary-btn">UNLOCK DIABLO</button>
+        <button type="submit" class="primary-btn">SAVE &amp; CONTINUE</button>
         <button type="button" id="btn-login-cancel" class="secondary-btn hidden">CANCEL</button>
       </div>
     </form>
   </div>
 
-  <!-- API Key Setup Guide & Security Modal (Always preserves Back to Login!) -->
+  <!-- PDF Guide Modal -->
   <div id="pdf-overlay" class="modal-overlay hidden">
     <div class="modal-card pdf-card">
       <div class="pdf-header">
-        <div>
-          <h2>API KEY GUIDE <span>&amp; PDF</span></h2>
-          <p class="modal-sub" style="text-align:left;margin-bottom:0;">LINKS OPEN SAFELY IN YOUR BROWSER — NEVER TRAPS DIABLO</p>
-        </div>
+        <h2>API KEY <span>GUIDE</span></h2>
         <div class="pdf-header-actions">
-          <button type="button" id="btn-pdf-external" class="secondary-btn compact-btn">OPEN PDF FILE</button>
+          <button type="button" id="btn-pdf-external" class="secondary-btn compact-btn">OPEN PDF</button>
           <button type="button" id="btn-pdf-download" class="secondary-btn compact-btn">SAVE PDF</button>
-          <button type="button" id="btn-close-pdf" class="primary-btn compact-btn">&#8592; BACK TO DIABLO</button>
+          <button type="button" id="btn-close-pdf" class="primary-btn compact-btn">← BACK</button>
         </div>
       </div>
-
       <div class="guide-scroll">
-        <div class="security-tip" style="margin-bottom:4px;">
-          <b>&#9888; STRICT SECURITY RULE:</b> Never share your API keys, screenshots, or <code>.env</code> with friends, Discord/WhatsApp groups, or GitHub. Set monthly billing caps and revoke keys immediately if leaked.
-        </div>
-
+        <div class="api-guide-card"><div class="api-guide-head"><div><strong>1. GOOGLE GEMINI <span class="req-tag">VISION</span></strong><span class="api-fmt">Screen reading &amp; multi-step clicking</span></div><button type="button" class="open-ext-btn" data-ext-url="https://aistudio.google.com/app/apikey">OPEN ↗</button></div></div>
+        <div class="api-guide-card"><div class="api-guide-head"><div><strong>2. GROQ <span class="opt-tag">FAST + MIC</span></strong><span class="api-fmt">0.4s chat &amp; Whisper voice recognition</span></div><button type="button" class="open-ext-btn" data-ext-url="https://console.groq.com/keys">OPEN ↗</button></div></div>
+        <div class="api-guide-card"><div class="api-guide-head"><div><strong>3. DEEPSEEK <span class="opt-tag">OPTIONAL</span></strong><span class="api-fmt">Backup reasoning engine</span></div><button type="button" class="open-ext-btn" data-ext-url="https://platform.deepseek.com/api_keys">OPEN ↗</button></div></div>
         <div class="api-guide-card">
           <div class="api-guide-head">
             <div>
-              <strong>1. GOOGLE GEMINI API KEY <span class="req-tag">REQUIRED</span></strong>
-              <span class="api-fmt">Format: AIza... &bull; Screen Vision &amp; PC Action Control</span>
+              <strong>4. FREE STUDIO VOICE <span class="opt-tag">INCLUDED</span></strong>
+              <span class="api-fmt"><b>Gemini 3.8 TTS:</b> Automatically uses your Gemini key for expressive English, Hindi &amp; Hinglish voices (no extra signup!).</span>
+              <span class="api-fmt"><b>Edge-TTS:</b> Unlimited free backup with selectable Multilingual &amp; Hindi voices — works even with zero API keys.</span>
             </div>
-            <button type="button" class="open-ext-btn" data-ext-url="https://aistudio.google.com/app/apikey">OPEN PORTAL &#8599;</button>
+            <button type="button" class="open-ext-btn" data-ext-url="https://aistudio.google.com/app/apikey">KEY ↗</button>
           </div>
-          <ol>
-            <li>Click <b>OPEN PORTAL</b> above (opens Google AI Studio in Chrome/Edge) and sign in.</li>
-            <li>Click <b>Create API key</b> &rarr; select or create a Google Cloud project.</li>
-            <li>Copy the key and paste it into <b>GOOGLE GEMINI API KEY</b> on Diablo Login.</li>
-          </ol>
-        </div>
-
-        <div class="api-guide-card">
-          <div class="api-guide-head">
-            <div>
-              <strong>2. DEEPSEEK API KEY <span class="req-tag">REQUIRED</span></strong>
-              <span class="api-fmt">Format: sk-... &bull; Reasoning, Code &amp; Fallback</span>
-            </div>
-            <button type="button" class="open-ext-btn" data-ext-url="https://platform.deepseek.com/api_keys">OPEN PORTAL &#8599;</button>
-          </div>
-          <ol>
-            <li>Click <b>OPEN PORTAL</b> above (DeepSeek Platform) and log in.</li>
-            <li>Go to <b>API keys &rarr; Create new API key</b> and name it <code>DiabloAI</code>.</li>
-            <li>Copy it <b>immediately</b> (shown only once!) and paste into Diablo Login.</li>
-          </ol>
-        </div>
-
-        <div class="api-guide-card">
-          <div class="api-guide-head">
-            <div>
-              <strong>3. GROQ API KEY <span class="opt-tag">OPTIONAL - RECOMMENDED</span></strong>
-              <span class="api-fmt">Format: gsk_... &bull; Sub-second Speed, Whisper Voice &amp; 18+ Mode</span>
-            </div>
-            <button type="button" class="open-ext-btn" data-ext-url="https://console.groq.com/keys">OPEN PORTAL &#8599;</button>
-          </div>
-          <ol>
-            <li>Click <b>OPEN PORTAL</b> above (Groq Console) and sign in with Google/GitHub.</li>
-            <li>Click <b>Create API Key</b>, copy your <code>gsk_...</code> key, and paste into Groq Key.</li>
-            <li>Enables studio-grade Whisper voice recognition &amp; ultra-fast responses!</li>
-          </ol>
         </div>
       </div>
-
-      <div class="pdf-footer-row">
-        <p id="pdf-status-note" class="security-tip" style="flex:1;margin:0;">All links launch externally — click BACK TO DIABLO anytime to enter keys.</p>
-        <button type="button" id="btn-back-pdf-bottom" class="primary-btn compact-btn">&#8592; BACK TO LOGIN</button>
-      </div>
+      <p id="pdf-status-note" class="security-tip">All links open in your external browser.</p>
     </div>
   </div>
 
-  <!-- Phone Remote Overlay -->
+  <!-- Phone Remote Modal -->
   <div id="phone-overlay" class="modal-overlay hidden">
     <div class="modal-card phone-card">
       <h2>PHONE <span>REMOTE</span></h2>
-      <p class="modal-sub">SCAN QR CODE OR OPEN URL ON YOUR MOBILE BROWSER</p>
-      <div class="qr-container">
-        <img id="remote-qr-img" src="" alt="Remote QR Code" width="180" height="180" />
+      <p class="modal-sub">LIVE SCREEN SHARE • SAME WI-FI OR ANYWHERE (4G/5G)</p>
+      <div class="qr-container"><img id="remote-qr-img" src="" alt="QR" width="174" height="174" /></div>
+      <div class="pin-row">
+        <span>PIN: <strong id="remote-pin-text">------</strong></span>
+        <button type="button" id="btn-rotate-pin" class="mini-pill-btn">NEW PIN</button>
       </div>
-      <p id="remote-url-text" class="remote-url">http://127.0.0.1:8765/remote</p>
-      <p class="remote-sub-note">Connect your phone to the same Wi-Fi / Local Network.</p>
-      <div class="modal-actions">
-        <button type="button" id="btn-close-phone" class="primary-btn">CLOSE</button>
+      <p id="remote-url-text" class="remote-url">Loading...</p>
+      <p id="remote-lan-text" class="remote-sub-note">LAN: --</p>
+      <p id="remote-ts-text" class="remote-sub-note hidden"></p>
+      <div class="tunnel-box">
+        <div class="tunnel-head">
+          <span>🌐 WORLDWIDE ACCESS (KM AWAY)</span>
+          <span id="tunnel-status-badge" class="status-offline">OFF</span>
+        </div>
+        <div class="modal-actions" style="margin-top:8px;">
+          <button type="button" id="btn-tunnel-start" class="primary-btn compact-btn">ENABLE WORLDWIDE</button>
+          <button type="button" id="btn-tunnel-stop" class="secondary-btn compact-btn hidden">STOP TUNNEL</button>
+          <button type="button" id="btn-copy-remote" class="secondary-btn compact-btn">COPY URL</button>
+        </div>
+      </div>
+      <button type="button" id="btn-close-phone" class="secondary-btn">CLOSE</button>
+    </div>
+  </div>
+
+  <!-- Clean Trimmed HUB: ALL APPS (ON/OFF AI ACCESS) + SCHEDULED MEMORY + LEARNED BRAIN -->
+  <div id="hub-overlay" class="modal-overlay hidden">
+    <div class="modal-card hub-card">
+      <div class="pdf-header">
+        <div>
+          <h2>APPS &amp; <span>MEMORY</span></h2>
+          <p class="modal-sub" style="text-align:left;margin:0;">CONTROL WHICH APPS DIABLO CAN TOUCH • SCHEDULED TASKS • LEARNED BRAIN</p>
+        </div>
+        <button type="button" id="btn-close-hub" class="primary-btn compact-btn">CLOSE</button>
+      </div>
+
+      <div class="modal-tabs" id="hub-tabs">
+        <button type="button" class="tab-btn active" data-htab="apps">ALL APPS (ON/OFF)</button>
+        <button type="button" class="tab-btn" data-htab="reminders">SCHEDULED MEMORY</button>
+        <button type="button" class="tab-btn" data-htab="memory">LEARNED BRAIN</button>
+      </div>
+
+      <div class="hub-scroll">
+        <!-- ALL PC & OFFICIAL APPS WITH PER-APP ON/OFF SWITCH -->
+        <div class="hub-pane active" data-hpane="apps">
+          <div class="hub-form-row">
+            <input id="app-search" placeholder="Search any installed app (WhatsApp, Chrome, Notepad...)" />
+            <button type="button" id="btn-apps-allow-all" class="secondary-btn compact-btn">ALL ON</button>
+            <button type="button" id="btn-apps-block-all" class="secondary-btn compact-btn">ALL OFF</button>
+          </div>
+          <p id="apps-summary" class="remote-sub-note">Apps switched OFF cannot be opened or controlled by Diablo.</p>
+          <div id="apps-grid" class="apps-perm-list"></div>
+        </div>
+
+        <!-- Scheduled Memory (just tell Diablo naturally — e.g. "at 6pm mail Rahul hi"!) -->
+        <div class="hub-pane" data-hpane="reminders">
+          <p class="security-tip">Just tell Diablo normally — e.g. <b>"at 6pm open WhatsApp and message Rahul hi"</b> or <b>"tomorrow 9am remind me to call mom"</b>. Everything saved appears here and runs automatically on time.</p>
+          <div id="rem-list" class="hub-list"></div>
+        </div>
+
+        <!-- Learned Brain Inspector -->
+        <div class="hub-pane" data-hpane="memory">
+          <div class="hub-form-row" style="justify-content:space-between;">
+            <span id="mem-summary" class="remote-sub-note">Loading...</span>
+            <button type="button" id="btn-clear-chat" class="secondary-btn compact-btn">CLEAR CHAT</button>
+          </div>
+          <h4 class="hub-subhead">MISTAKES LEARNED TO AVOID</h4>
+          <div id="mem-mistakes" class="hub-list"></div>
+          <h4 class="hub-subhead">LESSONS &amp; RECENT COMMANDS</h4>
+          <div id="mem-lessons" class="hub-list"></div>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- LEFT SIDEBAR -->
-  <aside class="left-sidebar">
-    <div class="panel-header">
-      <span>• 01 ABYSSAL TELEMETRY</span>
-      <span class="status-live">LIVE</span>
+  <!-- MINIMAL TOP BRAND PILL -->
+  <header class="top-bar">
+    <div class="top-left">
+      <span class="brand">DIABLO<span>AI</span></span>
+      <span id="state-pill" class="state-pill">READY</span>
     </div>
-
-    <div class="diag-block">
-      <div class="diag-row"><span>SOUL CORE LOAD</span><span id="cpu-val">18%</span></div>
-      <div class="bar-track"><div class="bar-fill" id="cpu-bar" style="width: 18%"></div></div>
-
-      <div class="diag-row"><span>VOID ALLOCATION</span><span id="ram-val">42%</span></div>
-      <div class="bar-track"><div class="bar-fill" id="ram-bar" style="width: 42%"></div></div>
-
-      <div class="creepy-graph-wrap">
-        <div class="graph-head">
-          <span>NEURAL WAVE / PULSE</span>
-          <span id="bpm-val">66 BPM</span>
-        </div>
-        <canvas id="creepy-graph" width="244" height="64"></canvas>
-      </div>
+    <div class="top-right-info">
+      <span id="tele-operator" class="chip">GUEST</span>
+      <span id="tele-engine" class="chip muted">AUTO</span>
     </div>
+  </header>
 
-    <div class="panel-header sub-header">
-      <span>• OVERLORD TELEMETRY</span>
-    </div>
+  <!-- BEAUTIFUL ANIMATED LEFT CONTROL BOX (All buttons cleanly organized here!) -->
+  <aside class="left-dock" id="left-dock">
+    <div class="dock-section-title">VOICE &amp; VISION</div>
+    <button id="btn-mic" class="dock-action voice" type="button">
+      <span class="d-ico">🎤</span><span class="d-lbl">MIC: OFF</span><span class="d-dot"></span>
+    </button>
+    <button id="btn-wake" class="dock-action wake" type="button" title="Require saying 'Diablo' before voice commands">
+      <span class="d-ico">👂</span><span class="d-lbl">WAKE: OFF</span><span class="d-dot"></span>
+    </button>
+    <button id="btn-hand" class="dock-action cam" type="button">
+      <span class="d-ico">✋</span><span class="d-lbl">CAM: OFF</span><span class="d-dot"></span>
+    </button>
+    <button id="btn-cursor" class="dock-action cursor" type="button">
+      <span class="d-ico">🖱</span><span class="d-lbl">CURSOR: OFF</span><span class="d-dot"></span>
+    </button>
 
-    <div class="tele-block">
-      <div class="tele-row"><span>OPERATOR</span><span id="tele-operator">LOCKED</span></div>
-      <div class="tele-row"><span>AI ENGINE</span><span id="tele-engine">GEMINI</span></div>
-      <div class="tele-row"><span>HAND MODE</span><span id="tele-mode">STANDBY</span></div>
-    </div>
+    <div class="dock-divider"></div>
+    <div class="dock-section-title">WORKSPACE</div>
+    <button id="btn-mini" class="dock-action mini" type="button" title="Minimize to floating avatar">
+      <span class="d-ico">◱</span><span class="d-lbl">MINI AVATAR</span>
+    </button>
+    <button id="btn-hub" class="dock-action apps" type="button">
+      <span class="d-ico">▦</span><span class="d-lbl">APPS &amp; HUB</span><span id="hub-badge" class="badge hidden">0</span>
+    </button>
+    <button id="btn-phone" class="dock-action remote" type="button">
+      <span class="d-ico">📱</span><span class="d-lbl">REMOTE</span>
+    </button>
+    <button id="btn-theme-cycle" class="dock-action style" type="button">
+      <span class="d-ico">🎨</span><span class="d-lbl">STYLE</span>
+    </button>
 
-    <div class="panel-header sub-header">
-      <span>• CONTROL DECK</span>
-    </div>
-
-    <div class="quick-deck">
-      <button id="btn-mic" class="deck-btn">MIC: OFF</button>
-      <button id="btn-hand" class="deck-btn">CAM: OFF</button>
-      <button id="btn-cursor" class="deck-btn">CURSOR: OFF</button>
-      <button id="btn-phone" class="deck-btn">PHONE</button>
-      <button id="btn-autostart" class="deck-btn active">BOOT: ON</button>
-      <button id="btn-settings" class="deck-btn">SETTINGS</button>
-      <button id="btn-terminate" class="deck-btn danger">TERMINATE</button>
-    </div>
+    <div class="dock-divider"></div>
+    <div class="dock-section-title">SYSTEM</div>
+    <button id="btn-autostart" class="dock-action boot" type="button">
+      <span class="d-ico">⚡</span><span class="d-lbl">BOOT: ...</span><span class="d-dot"></span>
+    </button>
+    <button id="btn-settings" class="dock-action settings" type="button">
+      <span class="d-ico">⚙</span><span class="d-lbl">SETTINGS</span>
+    </button>
+    <button id="btn-terminate" class="dock-action exit" type="button">
+      <span class="d-ico">⏻</span><span class="d-lbl">EXIT</span>
+    </button>
   </aside>
 
-  <!-- RIGHT CAMERA PANEL -->
-  <aside class="right-cam-panel" id="right-cam-panel">
+  <!-- RIGHT CAMERA PANEL (Auto-slides open ONLY when CAM or CURSOR is ON!) -->
+  <aside class="right-cam-panel collapsed" id="right-cam-panel">
     <div class="panel-header">
-      <span>• 02 HAND & CURSOR CAMERA</span>
-      <span id="cam-status-text" class="status-offline">OFFLINE</span>
+      <span>HAND &amp; CURSOR</span>
+      <span id="cam-status-text" class="status-offline">OFF</span>
     </div>
-
     <div class="cam-box" id="cam-wrapper">
-      <video id="gesture-video" playsinline></video>
       <img id="cursor-feed" class="cam-mjpeg" alt="Camera Feed" />
-      <button id="btn-cam-toggle-size" class="cam-size-btn" type="button">BIG CAM</button>
-      <div id="cam-placeholder" class="cam-placeholder">
-        <p class="cam-off-title" id="cam-off-title">CAMERA IS OFF</p>
-        <p class="cam-off-sub" id="cam-off-sub">Click [ CAM: OFF ] or [ CURSOR: OFF ] to start.</p>
-      </div>
-      <span id="cam-badge" class="cam-badge">CAMERA OFF</span>
+      <button id="btn-cam-toggle-size" class="cam-size-btn" type="button">BIG</button>
+      <span id="cam-badge" class="cam-badge">OFF</span>
     </div>
-
     <div class="gesture-guide" id="gesture-guide">
-      <p><b>1 HAND OPEN:</b> Swords copy your exact hand</p>
-      <p><b>2 HANDS OPEN:</b> Fluid Liquid Water Flow</p>
-      <p><b>2 HANDS POINT (☝☝):</b> 3D Square + Live 3D Face</p>
-      <p><b>2 HANDS V-SIGN (✌✌):</b> Vortex | <b>PINCH (👌👌):</b> Orb</p>
-      <p><b>CLOSED FIST (✊):</b> Summon Diablo Devil Face</p>
+      <p><b>1 Open:</b> Swords mimic hand</p>
+      <p><b>1 V (✌):</b> DNA • <b>👍:</b> Crown</p>
+      <p><b>1 🤘:</b> Sigil • <b>3 Fingers:</b> Shield</p>
+      <p><b>2 Open:</b> Water • <b>☝☝:</b> Cube + Face</p>
+      <p><b>2 V:</b> Vortex • <b>👌👌:</b> Orb • <b>✊:</b> Skull</p>
     </div>
   </aside>
 
-  <!-- Bottom Command Bar -->
+  <!-- CLEAN BOTTOM AREA: ONLY SUBTITLE + 3D STRUCTURES + CHAT BAR! -->
   <div class="hud">
     <div class="hud-center-log">
-      <p id="ai-subtitle">Awaiting command...</p>
+      <p id="ai-subtitle">Diablo is ready.</p>
+    </div>
+    <div class="shape-strip" id="shape-strip">
+      <button type="button" data-shape="DEVIL_FACE" class="active">SKULL</button>
+      <button type="button" data-shape="DIABLO_TEXT">TEXT</button>
+      <button type="button" data-shape="VORTEX">VORTEX</button>
+      <button type="button" data-shape="SPHERE">ORB</button>
+      <button type="button" data-shape="WINGS">WINGS</button>
+      <button type="button" data-shape="DNA_HELIX">DNA</button>
+      <button type="button" data-shape="CROWN_HALO">CROWN</button>
+      <button type="button" data-shape="INFERNO_SIGIL">SIGIL</button>
+      <button type="button" data-shape="MANDALA_SHIELD">SHIELD</button>
     </div>
     <footer class="hud-bottom">
       <form id="cmd-form" class="cmd-bar">
-        <input type="text" id="cmd-input" placeholder="Command Diablo..." autocomplete="off" />
+        <input type="text" id="cmd-input" placeholder="Talk or type anything (English / Hindi / Hinglish)..." autocomplete="off" />
         <button type="submit">SEND</button>
       </form>
     </footer>
@@ -229,4 +418,3 @@
   <script src="js/bridge.js"></script>
 </body>
 </html>
-

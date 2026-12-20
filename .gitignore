@@ -1,44 +1,59 @@
-﻿# Secrets & Local Environment
+﻿# --- Secrets & Local Environment (NEVER commit API keys!) ---
 .env
-.env.local
+.env.*
 *.env
+!.env.example
 
-# Python Virtual Environments
+# --- Python Virtual Environments ---
 venv/
 env/
 ENV/
 .venv/
 
-# Python Cache & Bytecode
+# --- Downloaded Runtime Binaries (e.g. cloudflared.exe) ---
+tools/
+
+# --- Python Cache & Bytecode ---
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
-# PyInstaller & Build Outputs (Exclude >100MB exe binaries from Git)
+# --- Build Outputs & Large Binaries ---
 build/
 dist/
 *.spec
 *.exe
 *.zip
+*.7z
 
-# User Data & Private Memory (Keep private keys, logs & chats off Git)
+# --- Private User Data, Logs & Learned Memory ---
 memory/data/*.json
+memory/data/*.jsonl
 !memory/data/.gitkeep
 
-# Temporary & Media Files
+# --- Temp, Logs & Generated Media ---
 logs/
 *.log
+build_log.txt
 tmp/
+temp/
 *.tmp
+*.bak
+*.old
 *.mp3
 *.wav
 *.jpg
+*.jpeg
 *.png
+!ui/assets/*.png
 
-# IDE & OS Artifacts
+# --- IDE & OS Artifacts ---
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+desktop.ini

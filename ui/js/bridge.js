@@ -1,634 +1,548 @@
 (() => {
-  const loginOverlay = document.getElementById("login-overlay");
-  const loginForm = document.getElementById("login-form");
-  const loginUsername = document.getElementById("login-username");
-  const loginGeminiKey = document.getElementById("login-gemini-key");
-  const loginDeepseekKey = document.getElementById("login-deepseek-key");
-  const loginGroqKey = document.getElementById("login-groq-key");
-  const loginError = document.getElementById("login-error");
-  const loginSubmitBtn = loginForm.querySelector('button[type="submit"]');
-  const btnLoginCancel = document.getElementById("btn-login-cancel");
-
-  const btnOpenGuide = document.getElementById("btn-open-guide");
-  const pdfOverlay = document.getElementById("pdf-overlay");
-  const btnPdfExternal = document.getElementById("btn-pdf-external");
-  const btnPdfDownload = document.getElementById("btn-pdf-download");
-  const btnClosePdf = document.getElementById("btn-close-pdf");
-  const btnBackPdfBottom = document.getElementById("btn-back-pdf-bottom");
-  const pdfStatusNote = document.getElementById("pdf-status-note");
-  const creepyGraph = document.getElementById("creepy-graph");
-  const bpmVal = document.getElementById("bpm-val");
-
-  const phoneOverlay = document.getElementById("phone-overlay");
-  const remoteQrImg = document.getElementById("remote-qr-img");
-  const remoteUrlText = document.getElementById("remote-url-text");
-  const btnClosePhone = document.getElementById("btn-close-phone");
-
-  const btnMic = document.getElementById("btn-mic");
-  const btnHand = document.getElementById("btn-hand");
-  const btnCursor = document.getElementById("btn-cursor");
-  const btnPhone = document.getElementById("btn-phone");
-  const btnAutostart = document.getElementById("btn-autostart");
-  const btnSettings = document.getElementById("btn-settings");
-  const btnTerminate = document.getElementById("btn-terminate");
-
-  const rightCamPanel = document.getElementById("right-cam-panel");
-  const camWrapper = document.getElementById("cam-wrapper");
-  const btnCamToggleSize = document.getElementById("btn-cam-toggle-size");
-  const camStatusText = document.getElementById("cam-status-text");
-  const camBadge = document.getElementById("cam-badge");
-  const camOffTitle = document.getElementById("cam-off-title");
-  const camOffSub = document.getElementById("cam-off-sub");
-  const gestureGuide = document.getElementById("gesture-guide");
-
-  const teleOperator = document.getElementById("tele-operator");
-  const teleEngine = document.getElementById("tele-engine");
-  const teleMode = document.getElementById("tele-mode");
-  const cpuVal = document.getElementById("cpu-val");
-  const cpuBar = document.getElementById("cpu-bar");
-  const ramVal = document.getElementById("ram-val");
-  const ramBar = document.getElementById("ram-bar");
-
-  const subtitle = document.getElementById("ai-subtitle");
-  const cmdForm = document.getElementById("cmd-form");
-  const cmdInput = document.getElementById("cmd-input");
-  const cursorFeed = document.getElementById("cursor-feed");
-
+  const THEME_LIST = ["abyss", "cyber", "obsidian", "emerald", "inferno"];
+  let currentTheme = "abyss";
   let configLoaded = false;
   let isAuthenticated = false;
   let micEnabled = false;
+  let wakeOnly = false;
   let handEnabled = false;
   let cursorEnabled = false;
   let handsPolling = false;
-  let audioCtx = null;
-  let analyser = null;
-  let micStream = null;
-  let lastSoundTime = 0;
-  let noiseFloor = 12;
+  let camRetries = 0;
+  let pendingConfirmId = "";
+  let allAppsCache = [];
+  let audioCtx = null, analyser = null, micStream = null, lastSoundTime = 0, noiseFloor = 12;
 
-  setInterval(() => {
-    const cpu = 12 + Math.floor(Math.random() * 14);
-    const ram = 38 + Math.floor(Math.random() * 10);
-    cpuVal.textContent = `${cpu}%`;
-    cpuBar.style.width = `${cpu}%`;
-    ramVal.textContent = `${ram}%`;
-    ramBar.style.width = `${ram}%`;
-    if (cursorEnabled) {
-      teleMode.textContent = "AIR CURSOR";
-    } else if (window.DiabloGraphics) {
-      teleMode.textContent = window.DiabloGraphics.state.gestureName || "STANDBY";
+  const $ = (id) => document.getElementById(id);
+  const api = () => (window.pywebview && window.pywebview.api) || null;
+  const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const setBtnLabel = (id, text) => {
+    const el = $(id);
+    if (!el) return;
+    const lbl = el.querySelector(".d-lbl");
+    if (lbl) lbl.textContent = text;
+    else el.textContent = text;
+  };
+  const getBtnLabel = (id) => {
+    const el = $(id);
+    if (!el) return "";
+    const lbl = el.querySelector(".d-lbl");
+    return (lbl ? lbl.textContent : el.textContent) || "";
+  };
+
+  const loginOverlay = $("login-overlay");
+  const lockOverlay = $("lock-overlay");
+  const pdfOverlay = $("pdf-overlay");
+  const phoneOverlay = $("phone-overlay");
+  const hubOverlay = $("hub-overlay");
+  const confirmOverlay = $("confirm-overlay");
+  const subtitle = $("ai-subtitle");
+  const statePill = $("state-pill");
+  const rightCamPanel = $("right-cam-panel");
+  const cursorFeed = $("cursor-feed");
+
+  function showToast(p) {
+    const stack = $("toast-stack"); if (!stack) return;
+    const el = document.createElement("div"); el.className = "toast";
+    el.innerHTML = `<strong>${esc(p.title || "DIABLO")}</strong><span>${esc(p.message || "")}</span>`;
+    stack.appendChild(el); setTimeout(() => el.remove(), 5000);
+  }
+
+  function applyTheme(name, persist = false) {
+    currentTheme = THEME_LIST.includes(name) ? name : "abyss";
+    document.body.setAttribute("data-theme", currentTheme);
+    window.DiabloGraphics && window.DiabloGraphics.setTheme(currentTheme);
+    document.querySelectorAll("[data-theme-pick]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-theme-pick") === currentTheme));
+    try { localStorage.setItem("diablo_theme", currentTheme); } catch (e) {}
+    if (persist && api() && api().set_theme) {
+      Promise.resolve(api().set_theme(currentTheme)).catch((err) => console.warn("set_theme failed", err));
     }
-  }, 1200);
+  }
 
-  // --- 1. AUTO-LOGIN & VOICE GREETING ---
+  document.querySelectorAll("[data-theme-pick]").forEach((b) => b.addEventListener("click", () => applyTheme(b.getAttribute("data-theme-pick"), true)));
+  const STYLE_NAMES = {
+    abyss: "ABYSS (Gothic Left Dock)",
+    cyber: "CYBER (Sci-Fi Top Deck + Grid)",
+    obsidian: "OBSIDIAN (Luxury Gold Right Rail)",
+    emerald: "EMERALD (Matrix Hacker Terminal)",
+    inferno: "INFERNO (Tactical War-Room Deck)",
+  };
+  $("btn-theme-cycle").addEventListener("click", () => {
+    const next = THEME_LIST[(THEME_LIST.indexOf(currentTheme) + 1) % THEME_LIST.length];
+    applyTheme(next, true);
+    subtitle.textContent = `Layout: ${STYLE_NAMES[next] || next.toUpperCase()}`;
+  });
+
+  // Shape pills
+  document.querySelectorAll("#shape-strip button[data-shape]").forEach((b) => {
+    b.addEventListener("click", () => {
+      window.DiabloGraphics && window.DiabloGraphics.setShape(b.getAttribute("data-shape"));
+      document.querySelectorAll("#shape-strip button[data-shape]").forEach((x) => x.classList.toggle("active", x === b));
+    });
+  });
+
+  // Tabs
+  document.querySelectorAll("#settings-tabs .tab-btn").forEach((b) => b.addEventListener("click", () => {
+    const k = b.getAttribute("data-stab");
+    document.querySelectorAll("#settings-tabs .tab-btn").forEach((x) => x.classList.toggle("active", x === b));
+    document.querySelectorAll("[data-spane]").forEach((p) => p.classList.toggle("active", p.getAttribute("data-spane") === k));
+  }));
+  document.querySelectorAll("#hub-tabs .tab-btn").forEach((b) => b.addEventListener("click", () => switchHubTab(b.getAttribute("data-htab"))));
+
+  // Light status poll (engine/reminders only — no fake CPU/RAM!)
+  setInterval(async () => {
+    if (document.hidden || !api() || !api().get_system_stats) return;
+    try {
+      const st = await api().get_system_stats();
+      if (st.engine && st.engine !== "NONE") $("tele-engine").textContent = st.engine;
+      const badge = $("hub-badge");
+      if (st.due_reminders > 0) { badge.textContent = String(st.due_reminders); badge.classList.remove("hidden"); }
+      else badge.classList.add("hidden");
+    } catch (e) {}
+  }, 3000);
+
+  function updateAutostartBtn(active) {
+    setBtnLabel("btn-autostart", active ? "BOOT: ON" : "BOOT: OFF");
+    $("btn-autostart").classList.toggle("active", !!active);
+  }
+  function updateWakeBtn(on) {
+    wakeOnly = !!on;
+    setBtnLabel("btn-wake", wakeOnly ? "WAKE: ON" : "WAKE: OFF");
+    $("btn-wake").classList.toggle("active", wakeOnly);
+    $("cfg-wake-only").checked = wakeOnly;
+  }
+
+  function finishUnlock(username) {
+    isAuthenticated = true;
+    loginOverlay.classList.add("hidden");
+    lockOverlay.classList.add("hidden");
+    $("tele-operator").textContent = username.toUpperCase();
+    subtitle.textContent = `Hey ${username}, I'm ready.`;
+    api() && api().greet_user && api().greet_user(username);
+  }
+
+  let configRetries = 0;
   async function checkSavedConfig() {
     if (configLoaded) return;
-    if (!(window.pywebview && window.pywebview.api && window.pywebview.api.get_user_config)) return;
-    try {
-      const cfg = await window.pywebview.api.get_user_config();
-      configLoaded = true;
-      if (cfg && cfg.username) loginUsername.value = cfg.username;
-      if (btnAutostart) {
-        if (cfg.autostart) {
-          btnAutostart.textContent = "BOOT: ON";
-          btnAutostart.classList.add("active");
-        } else {
-          btnAutostart.textContent = "BOOT: OFF";
-          btnAutostart.classList.remove("active");
-        }
-      }
-      if (cfg && cfg.username && cfg.has_gemini && cfg.has_deepseek) {
-        isAuthenticated = true;
-        loginOverlay.classList.add("hidden");
-        loginGeminiKey.required = false;
-        loginGeminiKey.placeholder = "Gemini key verified & saved";
-        loginDeepseekKey.required = false;
-        loginDeepseekKey.placeholder = "DeepSeek key verified & saved";
-        if (loginGroqKey) {
-          loginGroqKey.placeholder = cfg.has_groq ? "Groq key verified & saved (optional)" : "Enter Groq key (optional)...";
-        }
-        teleOperator.textContent = cfg.username.toUpperCase();
-        teleEngine.textContent = cfg.has_groq ? "GEMINI + DEEPSEEK + GROQ" : "GEMINI + DEEPSEEK";
-        subtitle.textContent = `Welcome back, ${cfg.username}. Diablo is online.`;
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.greet_user) {
-          window.pywebview.api.greet_user(cfg.username);
-        }
-      }
-    } catch (e) {
-      console.warn("Failed checking user config:", e);
-    }
-  }
-
-  window.addEventListener("pywebviewready", checkSavedConfig);
-  window.addEventListener("DOMContentLoaded", () => setTimeout(checkSavedConfig, 450));
-
-  if (btnAutostart) {
-    btnAutostart.addEventListener("click", async () => {
-      if (window.pywebview && window.pywebview.api && window.pywebview.api.toggle_autostart) {
-        const isNowOn = btnAutostart.textContent.includes("OFF");
-        const res = await window.pywebview.api.toggle_autostart(isNowOn);
-        if (res && res.active) {
-          btnAutostart.textContent = "BOOT: ON";
-          btnAutostart.classList.add("active");
-          subtitle.textContent = "Autostart ON: Diablo will launch silently on Windows boot.";
-        } else {
-          btnAutostart.textContent = "BOOT: OFF";
-          btnAutostart.classList.remove("active");
-          subtitle.textContent = "Autostart OFF: Diablo removed from Windows boot.";
-        }
-      }
-    });
-  }
-
-  loginForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const user = loginUsername.value.trim();
-    const geminiKey = loginGeminiKey.value.trim();
-    const deepseekKey = loginDeepseekKey.value.trim();
-    const groqKey = loginGroqKey ? loginGroqKey.value.trim() : "";
-
-    if (!user || (!isAuthenticated && (!geminiKey || !deepseekKey))) {
-      loginError.textContent = "Operator Name, Google Gemini Key and DeepSeek Key are all required.";
+    if (!api() || !api().get_user_config) {
+      if (configRetries++ < 25) setTimeout(checkSavedConfig, 180);
       return;
     }
-
-    loginError.textContent = "";
-    loginSubmitBtn.disabled = true;
-    loginSubmitBtn.textContent = "VERIFYING ENGINES...";
-
     try {
-      if (window.pywebview && window.pywebview.api) {
-        const res = await window.pywebview.api.save_user_config(user, geminiKey, deepseekKey, groqKey);
-        if (!res || !res.ok) {
-          loginError.textContent = (res && res.error) || "Invalid API keys. Verification failed.";
-          return;
+      const cfg = await api().get_user_config();
+      configLoaded = true;
+      applyTheme(cfg.theme || "abyss", false);
+      updateAutostartBtn(!!cfg.autostart);
+      updateWakeBtn(!!cfg.wake_only);
+
+      $("login-username").value = cfg.username || "";
+      $("cfg-ai-provider").value = cfg.ai_provider || "auto";
+      $("cfg-voice-provider").value = cfg.voice_provider || "auto";
+      $("cfg-gemini-voice").value = cfg.gemini_tts_voice || "Charon";
+      $("cfg-gemini-tts-model").value = cfg.gemini_tts_model || "gemini-3.8-flash-lite-tts";
+      $("cfg-edge-en").value = cfg.edge_voice_en || "en-US-BrianMultilingualNeural";
+      $("cfg-edge-hi").value = cfg.edge_voice_hi || "hi-IN-MadhurNeural";
+      if (!$("cfg-gemini-voice").value) $("cfg-gemini-voice").value = "Charon";
+      if (!$("cfg-edge-en").value) $("cfg-edge-en").value = "en-US-BrianMultilingualNeural";
+      if (!$("cfg-edge-hi").value) $("cfg-edge-hi").value = "hi-IN-MadhurNeural";
+      $("cfg-tone").value = cfg.tone || "natural";
+      $("cfg-cam-index").value = String(cfg.camera_index || "0");
+      $("clear-pw-row").classList.toggle("hidden", !cfg.has_password);
+
+      $("login-gemini-key").placeholder = cfg.has_gemini ? "Saved ✓ (blank to keep)" : "AIza... (recommended)";
+      $("login-groq-key").placeholder = cfg.has_groq ? "Saved ✓ (blank to keep)" : "gsk_... (recommended)";
+      $("login-deepseek-key").placeholder = cfg.has_deepseek ? "Saved ✓ (blank to keep)" : "sk-... (optional)";
+
+      const engs = [];
+      if (cfg.has_gemini) engs.push("GEMINI");
+      if (cfg.has_groq) engs.push("GROQ");
+      if (cfg.has_deepseek) engs.push("DEEPSEEK");
+      $("tele-engine").textContent = engs.length ? engs.join("+") : "NO KEY";
+
+      if (cfg.username && cfg.has_keys) {
+        if (cfg.has_password) {
+          loginOverlay.classList.add("hidden");
+          $("lock-user").value = cfg.username;
+          lockOverlay.classList.remove("hidden");
+        } else {
+          finishUnlock(cfg.username);
         }
       }
-      isAuthenticated = true;
-      loginGeminiKey.value = "";
-      loginGeminiKey.required = false;
-      loginGeminiKey.placeholder = "Gemini key saved";
-      loginDeepseekKey.value = "";
-      loginDeepseekKey.required = false;
-      loginDeepseekKey.placeholder = "DeepSeek key saved";
-      if (loginGroqKey) {
-        loginGroqKey.value = "";
-        loginGroqKey.placeholder = "Groq key saved";
-      }
-      teleOperator.textContent = user.toUpperCase();
-      teleEngine.textContent = groqKey || (window.pywebview && window.pywebview.api) ? "GEMINI + DEEPSEEK + GROQ" : "GEMINI + DEEPSEEK";
-      loginOverlay.classList.add("hidden");
-      subtitle.textContent = `Welcome, ${user}. Dual engines online.`;
-      if (window.pywebview && window.pywebview.api) {
-        window.pywebview.api.greet_user(user);
-      }
-    } finally {
-      loginSubmitBtn.disabled = false;
-      loginSubmitBtn.textContent = "UNLOCK DIABLO";
-    }
+    } catch (e) { console.warn(e); }
+  }
+  window.addEventListener("pywebviewready", checkSavedConfig);
+  window.addEventListener("DOMContentLoaded", () => {
+    try {
+      const cached = localStorage.getItem("diablo_theme");
+      if (cached && THEME_LIST.includes(cached)) applyTheme(cached, false);
+    } catch (e) {}
+    setTimeout(checkSavedConfig, 150);
   });
 
-  btnSettings.addEventListener("click", () => {
-    loginError.textContent = "";
-    btnLoginCancel.classList.toggle("hidden", !isAuthenticated);
+  // Optional Local Password Unlock
+  $("lock-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const res = await api().unlock_local($("lock-user").value.trim(), $("lock-pass").value);
+    if (!res || !res.ok) { $("lock-error").textContent = (res && res.error) || "Wrong password."; return; }
+    $("lock-pass").value = ""; $("lock-error").textContent = "";
+    finishUnlock(res.username);
+  });
+
+  // Save Settings
+  $("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = {
+      username: $("login-username").value.trim(),
+      local_password: $("cfg-local-pass").value,
+      clear_password: $("cfg-clear-pass").checked,
+      gemini_key: $("login-gemini-key").value.trim(),
+      groq_key: $("login-groq-key").value.trim(),
+      deepseek_key: $("login-deepseek-key").value.trim(),
+      gemini_tts_voice: $("cfg-gemini-voice").value,
+      gemini_tts_model: $("cfg-gemini-tts-model").value,
+      edge_voice_en: $("cfg-edge-en").value,
+      edge_voice_hi: $("cfg-edge-hi").value,
+      ai_provider: $("cfg-ai-provider").value,
+      voice_provider: $("cfg-voice-provider").value,
+      tone: $("cfg-tone").value,
+      camera_index: $("cfg-cam-index").value,
+      wake_only: $("cfg-wake-only").checked,
+      theme: currentTheme,
+      skip_verify: $("cfg-skip-verify").checked,
+    };
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true; btn.textContent = "SAVING...";
+    $("login-error").textContent = "";
+    try {
+      const res = await api().save_user_config(payload);
+      if (!res || !res.ok) { $("login-error").textContent = (res && res.error) || "Save failed."; return; }
+      ["cfg-local-pass", "login-gemini-key", "login-groq-key", "login-deepseek-key"].forEach((id) => { $(id).value = ""; });
+      $("cfg-clear-pass").checked = false;
+      updateWakeBtn(payload.wake_only);
+      $("clear-pw-row").classList.toggle("hidden", !(res.config && res.config.has_password));
+      showToast({ title: "SAVED", message: res.message || "Settings updated." });
+      finishUnlock(payload.username);
+    } finally { btn.disabled = false; btn.textContent = "SAVE & CONTINUE"; }
+  });
+
+  $("btn-settings").addEventListener("click", () => {
+    $("login-error").textContent = "";
+    $("btn-login-cancel").classList.toggle("hidden", !isAuthenticated);
     loginOverlay.classList.remove("hidden");
   });
-
-  btnLoginCancel.addEventListener("click", () => {
-    if (isAuthenticated) loginOverlay.classList.add("hidden");
-  });
-
-  if (btnOpenGuide && pdfOverlay) {
-    btnOpenGuide.addEventListener("click", () => {
-      if (pdfStatusNote) pdfStatusNote.textContent = "All links launch externally — click BACK TO DIABLO anytime to enter keys.";
-      pdfOverlay.classList.remove("hidden");
-    });
-  }
-
-  document.querySelectorAll(".open-ext-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const extUrl = btn.getAttribute("data-ext-url");
-      if (!extUrl) return;
-      if (window.pywebview && window.pywebview.api && window.pywebview.api.open_external_url) {
-        const res = await window.pywebview.api.open_external_url(extUrl);
-        if (pdfStatusNote) {
-          pdfStatusNote.textContent = (res && res.ok)
-            ? `Opened ${extUrl} in your system browser. Return here to paste your key!`
-            : (res && res.error) || "Could not open browser.";
-        }
+  $("btn-login-cancel").addEventListener("click", () => isAuthenticated && loginOverlay.classList.add("hidden"));
+  async function runVoiceTest(lang) {
+    if (!api() || !api().test_voice) return;
+    $("login-error").textContent = "Testing voice...";
+    const overrides = {
+      gemini_key: $("login-gemini-key").value.trim(),
+      gemini_tts_voice: $("cfg-gemini-voice").value,
+      gemini_tts_model: $("cfg-gemini-tts-model").value,
+      edge_voice_en: $("cfg-edge-en").value,
+      edge_voice_hi: $("cfg-edge-hi").value,
+      voice_provider: $("cfg-voice-provider").value,
+    };
+    try {
+      const r = await api().test_voice(lang, overrides);
+      const prov = (r && r.provider) || "TTS";
+      if (r && r.error && !prov.startsWith("GEMINI-TTS")) {
+        $("login-error").textContent = `${r.error} (played via ${prov})`;
+        showToast({ title: "VOICE FALLBACK", message: r.error });
       } else {
-        window.open(extUrl, "_blank", "noopener,noreferrer");
+        $("login-error").textContent = "";
+        showToast({ title: "VOICE OK", message: `Speaking via ${prov}` });
       }
-    });
-  });
-
-  if (btnPdfExternal) {
-    btnPdfExternal.addEventListener("click", async () => {
-      if (window.pywebview && window.pywebview.api && window.pywebview.api.open_api_guide) {
-        const res = await window.pywebview.api.open_api_guide(true);
-        if (pdfStatusNote) {
-          pdfStatusNote.textContent = (res && res.ok)
-            ? "Opened Diablo_AI_API_Key_Guide.pdf in your default PDF viewer."
-            : (res && res.error) || "Could not open external viewer.";
-        }
-      } else {
-        window.open("http://127.0.0.1:8765/api/guide.pdf", "_blank", "noopener,noreferrer");
-      }
-    });
-  }
-
-  if (btnPdfDownload) {
-    btnPdfDownload.addEventListener("click", async () => {
-      if (window.pywebview && window.pywebview.api && window.pywebview.api.download_api_guide) {
-        const res = await window.pywebview.api.download_api_guide();
-        if (pdfStatusNote) {
-          pdfStatusNote.textContent = (res && res.ok)
-            ? `Saved PDF to: ${res.path}`
-            : (res && res.error) || "Could not save PDF.";
-        }
-      }
-    });
-  }
-
-  const closeGuideModal = () => {
-    if (pdfOverlay) pdfOverlay.classList.add("hidden");
-  };
-  if (btnClosePdf) btnClosePdf.addEventListener("click", closeGuideModal);
-  if (btnBackPdfBottom) btnBackPdfBottom.addEventListener("click", closeGuideModal);
-  window.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && pdfOverlay && !pdfOverlay.classList.contains("hidden")) {
-      closeGuideModal();
+    } catch (e) {
+      $("login-error").textContent = "Voice test failed.";
     }
-  });
-
-  // --- 2. OFFLINE QR PHONE REMOTE MODAL ---
-  if (btnPhone) {
-    btnPhone.addEventListener("click", async () => {
-      phoneOverlay.classList.remove("hidden");
-      remoteUrlText.textContent = "Generating local QR...";
-      remoteQrImg.src = "";
-      try {
-        let info = null;
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.get_remote_info) {
-          info = await window.pywebview.api.get_remote_info();
-        } else {
-          const resp = await fetch("http://127.0.0.1:8765/api/remote_info");
-          info = await resp.json();
-        }
-        if (info && info.url) {
-          remoteUrlText.textContent = info.url;
-          if (info.qr_data_url) {
-            remoteQrImg.src = info.qr_data_url;
-          } else {
-            remoteQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(info.url)}`;
-          }
-        }
-      } catch (e) {
-        remoteUrlText.textContent = "Failed to load remote info.";
-        console.warn("Could not retrieve remote info:", e);
-      }
-    });
   }
-  if (btnClosePhone) {
-    btnClosePhone.addEventListener("click", () => {
-      phoneOverlay.classList.add("hidden");
-    });
+  $("btn-test-voice-en").addEventListener("click", () => runVoiceTest("en"));
+  $("btn-test-voice-hi").addEventListener("click", () => runVoiceTest("hi"));
+
+  $("btn-autostart").addEventListener("click", async () => {
+    const res = await api().toggle_autostart(getBtnLabel("btn-autostart").includes("OFF"));
+    updateAutostartBtn(res && res.active);
+    subtitle.textContent = res && res.active ? "Auto-boot ON." : "Auto-boot OFF (removed from Windows Startup & Registry).";
+  });
+  $("btn-wake").addEventListener("click", async () => {
+    const res = await api().toggle_wake_only(!wakeOnly);
+    updateWakeBtn(res && res.wake_only);
+    subtitle.textContent = wakeOnly ? 'Wake word ON — say "Diablo ..." before commands.' : "Wake word OFF — listening directly.";
+  });
+
+  // PDF Guide (available on BOTH Account/Keys tab AND Voice & Style tab!)
+  $("btn-open-guide").addEventListener("click", () => pdfOverlay.classList.remove("hidden"));
+  const voiceGuideBtn = $("btn-open-guide-voice");
+  if (voiceGuideBtn) voiceGuideBtn.addEventListener("click", () => pdfOverlay.classList.remove("hidden"));
+  $("btn-close-pdf").addEventListener("click", () => pdfOverlay.classList.add("hidden"));
+  document.querySelectorAll(".open-ext-btn").forEach((b) => b.addEventListener("click", () => api() && api().open_external_url(b.getAttribute("data-ext-url"))));
+  $("btn-pdf-external").addEventListener("click", () => api() && api().open_api_guide(true));
+  $("btn-pdf-download").addEventListener("click", async () => {
+    const r = await api().download_api_guide();
+    $("pdf-status-note").textContent = r && r.ok ? `Saved to ${r.path}` : (r && r.error) || "Error.";
+  });
+
+  // Confirm Gate
+  $("btn-confirm-yes").addEventListener("click", () => { pendingConfirmId && api().respond_confirm(pendingConfirmId, true); confirmOverlay.classList.add("hidden"); });
+  $("btn-confirm-no").addEventListener("click", () => { pendingConfirmId && api().respond_confirm(pendingConfirmId, false); confirmOverlay.classList.add("hidden"); });
+
+  // Mini-Avatar
+  $("btn-mini").addEventListener("click", () => api() && api().set_mini_avatar(true));
+
+  // Remote
+  function renderRemoteInfo(info) {
+    if (!info) return;
+    $("remote-url-text").textContent = info.url || "";
+    $("remote-lan-text").textContent = `LAN: ${info.lan_url || ""}`;
+    $("remote-pin-text").textContent = info.token || "------";
+    if (info.qr_data_url) $("remote-qr-img").src = info.qr_data_url;
+    const ts = $("remote-ts-text");
+    if (info.tailscale_url) { ts.textContent = `Tailscale: ${info.tailscale_url}`; ts.classList.remove("hidden"); }
+    else ts.classList.add("hidden");
+    const badge = $("tunnel-status-badge"), st = info.tunnel_status || "OFF";
+    badge.textContent = st; badge.className = st === "ONLINE" ? "status-online" : "status-offline";
+    $("btn-tunnel-start").classList.toggle("hidden", st === "ONLINE");
+    $("btn-tunnel-stop").classList.toggle("hidden", st !== "ONLINE");
+  }
+  async function openRemoteModal() { phoneOverlay.classList.remove("hidden"); renderRemoteInfo(await api().get_remote_info()); }
+  $("btn-phone").addEventListener("click", openRemoteModal);
+  $("btn-close-phone").addEventListener("click", () => phoneOverlay.classList.add("hidden"));
+  $("btn-rotate-pin").addEventListener("click", async () => renderRemoteInfo(await api().rotate_remote_pin()));
+  $("btn-copy-remote").addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText($("remote-url-text").textContent || ""); showToast({ title: "COPIED", message: "Remote URL copied." }); });
+  $("btn-tunnel-start").addEventListener("click", async () => {
+    const b = $("btn-tunnel-start"); b.disabled = true; b.textContent = "STARTING...";
+    try { const info = await api().start_worldwide_tunnel(); renderRemoteInfo(info); if (!info.ok && info.error) showToast({ title: "TUNNEL", message: info.error }); }
+    finally { b.disabled = false; b.textContent = "ENABLE WORLDWIDE"; }
+  });
+  $("btn-tunnel-stop").addEventListener("click", async () => renderRemoteInfo(await api().stop_worldwide_tunnel()));
+
+  // Hub: ALL APPS (ON/OFF AI ACCESS) + SCHEDULED MEMORY + LEARNED BRAIN
+  function renderAppsList(filterText = "") {
+    const q = filterText.trim().toLowerCase();
+    const list = q ? allAppsCache.filter((a) => a.name.toLowerCase().includes(q) || (a.category || "").toLowerCase().includes(q)) : allAppsCache;
+    const onCount = allAppsCache.filter((a) => a.allowed).length;
+    $("apps-summary").textContent = `${allAppsCache.length} apps found • ${onCount} allowed • ${allAppsCache.length - onCount} blocked from AI.`;
+    const grid = $("apps-grid");
+    grid.innerHTML = list.map((a) => `
+      <div class="app-perm-card ${a.allowed ? "" : "blocked"}">
+        <div class="app-perm-info" data-open-app="${esc(a.target)}">
+          <strong title="Click to open ${esc(a.name)}">${esc(a.name)}</strong>
+          <span>${esc(a.category)}${a.is_open ? " • OPEN" : (a.installed ? " • Installed" : " • Web")}</span>
+        </div>
+        <button type="button" class="perm-toggle ${a.allowed ? "on" : "off"}" data-perm-name="${esc(a.name)}" data-perm-next="${a.allowed ? "0" : "1"}">${a.allowed ? "ON" : "OFF"}</button>
+      </div>`).join("");
+    grid.querySelectorAll("[data-open-app]").forEach((el) => el.addEventListener("click", async () => {
+      const r = await api().hub_open_app(el.getAttribute("data-open-app"));
+      showToast({ title: "APP", message: (r && r.message) || "Done." });
+    }));
+    grid.querySelectorAll("[data-perm-name]").forEach((btn) => btn.addEventListener("click", async () => {
+      const nm = btn.getAttribute("data-perm-name"), nxt = btn.getAttribute("data-perm-next") === "1";
+      await api().hub_set_app_permission(nm, nxt);
+      const item = allAppsCache.find((x) => x.name === nm);
+      if (item) item.allowed = nxt;
+      renderAppsList($("app-search").value);
+    }));
   }
 
-  // --- 3. TERMINATE & CAM SIZE ---
-  btnTerminate.addEventListener("click", async () => {
-    if (window.pywebview && window.pywebview.api) await window.pywebview.api.terminate_app();
-    else window.close();
+  async function loadHubState() {
+    if (!api() || !api().get_hub_state) return;
+    const st = await api().get_hub_state();
+    allAppsCache = st.apps || [];
+    renderAppsList($("app-search").value);
+    const rl = $("rem-list");
+    rl.innerHTML = (st.reminders || []).length
+      ? st.reminders.map((r) => `
+        <div class="hub-item" style="opacity:${r.done ? 0.5 : 1}">
+          <div class="hub-item-meta">
+            <strong>${esc(r.title)} ${r.done ? "(DONE)" : ""}</strong>
+            <span>${esc(r.due_str)} • ${esc(r.repeat)}${r.command ? " • Auto: " + esc(r.command) : ""}</span>
+          </div>
+          <button class="mini-pill-btn" data-del-rem="${esc(r.id)}">DEL</button>
+        </div>`).join("")
+      : `<div class="remote-sub-note">Nothing scheduled yet — just tell Diablo a time and task!</div>`;
+    rl.querySelectorAll("[data-del-rem]").forEach((b) => b.addEventListener("click", async () => {
+      await api().hub_delete_reminder(b.getAttribute("data-del-rem"));
+      loadHubState();
+    }));
+  }
+
+  async function loadMemoryInspector() {
+    const m = await api().get_memory_snapshot();
+    const recCount = (m.recipes || []).length;
+    $("mem-summary").textContent = `${m.commands_count} commands archived • ${recCount} working recipes • ${(m.mistakes || []).length} mistakes learned`;
+    $("mem-mistakes").innerHTML = (m.mistakes || []).length
+      ? m.mistakes.map((x) => `<div class="hub-item"><div class="hub-item-meta"><strong>[x${x.hits || 1}] ${esc(x.avoid_rule)}</strong><span>${esc((x.error || "").slice(0, 120))}</span></div><button class="mini-pill-btn" data-del-m="${x.id}">DEL</button></div>`).join("")
+      : `<div class="remote-sub-note">No mistakes recorded yet.</div>`;
+    $("mem-mistakes").querySelectorAll("[data-del-m]").forEach((b) => b.addEventListener("click", async () => { await api().delete_memory_mistake(Number(b.getAttribute("data-del-m"))); loadMemoryInspector(); }));
+
+    const recs = (m.recipes || []).slice(0, 10).map((r) => `<div class="hub-item"><div class="hub-item-meta"><strong>⚡ [x${r.hits || 1}] ${esc(r.command)}</strong><span>${esc(r.sig)}</span></div></div>`).join("");
+    const les = (m.lessons || []).map((l) => `<div class="hub-item"><div class="hub-item-meta"><span>${esc(l)}</span></div><button class="mini-pill-btn" data-del-l="${esc(l)}">DEL</button></div>`).join("");
+    const cmds = (m.recent_commands || []).slice(0, 10).map((c) => `<div class="hub-item"><div class="hub-item-meta"><strong>${c.success ? "✓" : "✕"} ${esc(c.command)}</strong><span>${esc((c.reply || "").slice(0, 90))}</span></div></div>`).join("");
+    $("mem-lessons").innerHTML = recs + les + cmds;
+    $("mem-lessons").querySelectorAll("[data-del-l]").forEach((b) => b.addEventListener("click", async () => { await api().delete_memory_lesson(b.getAttribute("data-del-l")); loadMemoryInspector(); }));
+  }
+
+  function switchHubTab(k) {
+    document.querySelectorAll("#hub-tabs .tab-btn").forEach((x) => x.classList.toggle("active", x.getAttribute("data-htab") === k));
+    document.querySelectorAll(".hub-pane").forEach((p) => p.classList.toggle("active", p.getAttribute("data-hpane") === k));
+    if (k === "memory") loadMemoryInspector();
+    else loadHubState();
+  }
+  $("btn-hub").addEventListener("click", () => { hubOverlay.classList.remove("hidden"); switchHubTab("apps"); });
+  $("btn-close-hub").addEventListener("click", () => hubOverlay.classList.add("hidden"));
+  $("app-search").addEventListener("input", (e) => renderAppsList(e.target.value));
+  $("btn-apps-allow-all").addEventListener("click", async () => { await api().hub_set_bulk_permissions(true); loadHubState(); });
+  $("btn-apps-block-all").addEventListener("click", async () => { await api().hub_set_bulk_permissions(false); loadHubState(); });
+  $("btn-clear-chat").addEventListener("click", async () => { await api().clear_chat_history(); showToast({ title: "MEMORY", message: "Chat cleared." }); });
+
+  $("btn-terminate").addEventListener("click", () => api() ? api().terminate_app() : window.close());
+  $("btn-cam-toggle-size").addEventListener("click", () => {
+    const big = rightCamPanel.classList.toggle("big");
+    $("btn-cam-toggle-size").textContent = big ? "SMALL" : "BIG";
   });
 
-  btnCamToggleSize.addEventListener("click", () => {
-    const isBig = rightCamPanel.classList.toggle("big");
-    btnCamToggleSize.textContent = isBig ? "SMALL CAM" : "BIG CAM";
-  });
-
-  // --- 4. MICROPHONE (VOICE COMMANDS + DEVIL FACE) ---
+  // Mic
   async function toggleMic() {
     if (micEnabled) {
-      micEnabled = false;
-      if (window.pywebview && window.pywebview.api) {
-        window.pywebview.api.toggle_mic_voice(false);
-      } else {
-        fetch("http://127.0.0.1:8765/api/toggle_mic", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enable: false })
-        }).catch(() => {});
-      }
+      micEnabled = false; api() && api().toggle_mic_voice(false);
       if (micStream) micStream.getTracks().forEach((t) => t.stop());
-      if (audioCtx) audioCtx.close();
+      if (audioCtx) audioCtx.close().catch(() => {});
       window.DiabloGraphics.setAudio(false, 0);
-      btnMic.textContent = "MIC: OFF";
-      btnMic.classList.remove("active");
-      subtitle.textContent = "Microphone OFF.";
-      return;
+      setBtnLabel("btn-mic", "MIC: OFF"); $("btn-mic").classList.remove("active");
+      statePill.textContent = "READY"; return;
     }
-
-    micEnabled = true;
-    btnMic.textContent = "MIC: ON";
-    btnMic.classList.add("active");
-    if (window.pywebview && window.pywebview.api && window.pywebview.api.toggle_mic_voice) {
-      window.pywebview.api.toggle_mic_voice(true).catch(() => {});
-    } else {
-      fetch("http://127.0.0.1:8765/api/toggle_mic", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enable: true })
-      }).catch(() => {});
-    }
-    subtitle.textContent = "Listening... speak naturally to Diablo.";
-
+    micEnabled = true; setBtnLabel("btn-mic", "MIC: ON"); $("btn-mic").classList.add("active");
+    statePill.textContent = "LISTENING";
+    api() && api().toggle_mic_voice(true).catch(() => {});
     try {
       micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const source = audioCtx.createMediaStreamSource(micStream);
-      analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-
+      const src = audioCtx.createMediaStreamSource(micStream);
+      analyser = audioCtx.createAnalyser(); analyser.fftSize = 256; src.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
-      const monitorAudio = () => {
+      const loop = () => {
         if (!micEnabled) return;
         analyser.getByteFrequencyData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) sum += data[i];
-        const avg = sum / data.length;
-        const normalized = Math.min(1, avg / 55);
-
-        noiseFloor = noiseFloor * 0.96 + avg * 0.04;
+        let sum = 0; for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / data.length; noiseFloor = noiseFloor * 0.96 + avg * 0.04;
         const now = performance.now();
-        if (avg > Math.max(16, noiseFloor + 8)) {
-          lastSoundTime = now;
-          window.DiabloGraphics.setAudio(true, normalized);
-        } else if (now - lastSoundTime < 1200) {
-          window.DiabloGraphics.setAudio(true, normalized * 0.4);
-        } else {
-          window.DiabloGraphics.setAudio(false, 0);
-        }
-        requestAnimationFrame(monitorAudio);
+        if (avg > Math.max(16, noiseFloor + 8)) { lastSoundTime = now; window.DiabloGraphics.setAudio(true, Math.min(1, avg / 55)); }
+        else if (now - lastSoundTime < 900) window.DiabloGraphics.setAudio(true, Math.min(1, avg / 120));
+        else window.DiabloGraphics.setAudio(false, 0);
+        requestAnimationFrame(loop);
       };
-      monitorAudio();
-    } catch (err) {
-      subtitle.textContent = "PC Microphone ON (voice commands active).";
-    }
+      loop();
+    } catch (e) {}
   }
 
-  // --- 5. NATIVE C++ PYTHON HAND TRACKER STREAM FOR 3D SWORDS & AIR CURSOR ---
-  async function callBackendToggle(kind, enable) {
-    try {
-      if (window.pywebview && window.pywebview.api) {
-        if (kind === "cursor") return await window.pywebview.api.toggle_cursor(enable);
-        return await window.pywebview.api.toggle_hand_cam(enable);
-      }
-    } catch (e) {
-      console.warn("pywebview toggle error, trying HTTP fallback:", e);
-    }
-    try {
-      const url = kind === "cursor" ? "http://127.0.0.1:8765/api/toggle_cursor" : "http://127.0.0.1:8765/api/toggle_hand_cam";
-      const r = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enable })
-      });
-      return await r.json();
-    } catch (err) {
-      return { active: false, error: `Backend error: ${err.message || err}` };
-    }
+  // Camera
+  function startCamFeed() {
+    camRetries = 0;
+    rightCamPanel.classList.remove("collapsed");
+    cursorFeed.onerror = () => {
+      if (!(handEnabled || cursorEnabled) || camRetries >= 5) return;
+      camRetries++;
+      setTimeout(() => { if (handEnabled || cursorEnabled) cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now(); }, 300 * camRetries);
+    };
+    cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
   }
-
+  function hideCamFeed() {
+    rightCamPanel.classList.add("collapsed");
+    cursorFeed.onerror = null; cursorFeed.src = "";
+    $("cam-status-text").textContent = "OFF"; $("cam-status-text").className = "status-offline";
+  }
   async function pollHandsLoop() {
     if (!handEnabled || handsPolling) return;
     handsPolling = true;
     try {
       while (handEnabled) {
-        try {
-          const resp = await fetch("http://127.0.0.1:8765/api/hands", { cache: "no-store" });
-          if (resp.ok && handEnabled) {
-            const data = await resp.json();
-            window.DiabloGraphics.setHands(data.hands || [], !!data.closed, data.gesture || "STANDBY", data.face || []);
-            if (teleMode && !cursorEnabled) {
-              teleMode.textContent = data.gesture || "STANDBY";
+        if (!document.hidden) {
+          try {
+            const r = await fetch("http://127.0.0.1:8765/api/hands", { cache: "no-store" });
+            if (r.ok && handEnabled) {
+              const d = await r.json();
+              window.DiabloGraphics.setHands(d.hands || [], !!d.closed, d.gesture || "STANDBY", d.face || []);
+              $("cam-badge").textContent = d.gesture || "LIVE";
             }
-          }
-        } catch (e) {}
-        await new Promise((r) => setTimeout(r, 28));
-      }
-    } finally {
-      handsPolling = false;
-    }
-  }
-
-  function startCamFeed() {
-    if (!cursorFeed) return;
-    cursorFeed.classList.remove("hidden");
-    cursorFeed.style.display = "block";
-    cursorFeed.onerror = () => {
-      setTimeout(() => {
-        if ((handEnabled || cursorEnabled) && cursorFeed) {
-          cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
+          } catch (e) {}
         }
-      }, 280);
-    };
-    if (!cursorFeed.src.includes("/cursor_feed")) {
-      cursorFeed.src = "http://127.0.0.1:8765/cursor_feed?t=" + Date.now();
-    }
+        await new Promise((res) => setTimeout(res, 34));
+      }
+    } finally { handsPolling = false; }
   }
-
-  function showFeedOff() {
-    camWrapper.classList.remove("cursor-active");
-    if (cursorFeed) {
-      cursorFeed.onerror = null;
-      cursorFeed.src = "";
-      cursorFeed.style.display = "none";
-    }
-    camStatusText.textContent = "OFFLINE";
-    camStatusText.className = "status-offline";
-    camBadge.textContent = "CAMERA OFF";
-    camOffTitle.textContent = "CAMERA IS OFF";
-    camOffSub.textContent = "Click [ CAM: OFF ] or [ CURSOR: OFF ] to start.";
-    if (teleMode) teleMode.textContent = "STANDBY";
-  }
-
-  const HAND_GUIDE_HTML = `
-    <p><b>1 HAND OPEN:</b> Swords copy your exact hand</p>
-    <p><b>2 HANDS OPEN:</b> Fluid Liquid Water Flow</p>
-    <p><b>2 HANDS POINT (☝☝):</b> 3D Square + Live 3D Face</p>
-    <p><b>2 HANDS V-SIGN (✌✌):</b> Vortex | <b>PINCH (👌👌):</b> Orb</p>
-    <p><b>CLOSED FIST (✊):</b> Summon Diablo Devil Face</p>
-  `;
-
   async function toggleCursor() {
     if (!cursorEnabled) {
-      if (handEnabled) {
-        handEnabled = false;
-        btnHand.textContent = "CAM: OFF";
-        btnHand.classList.remove("active");
-        window.DiabloGraphics.setHands([], false, "STANDBY");
-      }
-      const res = await callBackendToggle("cursor", true);
-      if (res && res.active === false) {
-        subtitle.textContent = res.error || "Air Cursor could not start webcam.";
-        showFeedOff();
-        return;
-      }
-      cursorEnabled = true;
-      btnCursor.textContent = "CURSOR: ON";
-      btnCursor.classList.add("active");
-      camWrapper.classList.add("cursor-active");
-      camStatusText.textContent = "CURSOR LIVE";
-      camStatusText.className = "status-online";
-      camBadge.textContent = "AIR CURSOR ON";
+      if (handEnabled) { handEnabled = false; setBtnLabel("btn-hand", "CAM: OFF"); $("btn-hand").classList.remove("active"); window.DiabloGraphics.setHands([], false, "STANDBY"); }
+      const r = await api().toggle_cursor(true);
+      if (!r || !r.active) { subtitle.textContent = (r && r.error) || "Webcam busy."; hideCamFeed(); return; }
+      cursorEnabled = true; setBtnLabel("btn-cursor", "CURSOR: ON"); $("btn-cursor").classList.add("active");
+      $("cam-status-text").textContent = "CURSOR"; $("cam-status-text").className = "status-online"; $("cam-badge").textContent = "AIR CURSOR";
       startCamFeed();
-      if (teleMode) teleMode.textContent = "AIR CURSOR";
-      gestureGuide.innerHTML = `
-        <p><b>RED BOX:</b> Move hand comfortably to reach full screen</p>
-        <p><b>THUMB + INDEX TOUCH:</b> Left Click / Hold Drag</p>
-        <p><b>THUMB + MIDDLE TOUCH:</b> Right Click</p>
-        <p><b>2 FINGERS UP:</b> Scroll Up / Down</p>
-        <p><b>CLOSED FIST:</b> Lock / Freeze Cursor</p>
-      `;
-      subtitle.textContent = "Air Cursor ON (Move hand inside red box to cover whole screen).";
     } else {
-      await callBackendToggle("cursor", false);
-      cursorEnabled = false;
-      btnCursor.textContent = "CURSOR: OFF";
-      btnCursor.classList.remove("active");
-      showFeedOff();
-      gestureGuide.innerHTML = HAND_GUIDE_HTML;
-      subtitle.textContent = "Air Cursor OFF.";
+      await api().toggle_cursor(false); cursorEnabled = false;
+      setBtnLabel("btn-cursor", "CURSOR: OFF"); $("btn-cursor").classList.remove("active"); hideCamFeed();
     }
   }
-
   async function toggleHandCam() {
     if (!handEnabled) {
-      if (cursorEnabled) {
-        cursorEnabled = false;
-        btnCursor.textContent = "CURSOR: OFF";
-        btnCursor.classList.remove("active");
-      }
-      const res = await callBackendToggle("sword", true);
-      if (res && res.active === false) {
-        subtitle.textContent = res.error || "Webcam busy or not found.";
-        showFeedOff();
-        return;
-      }
-      handEnabled = true;
-      btnHand.textContent = "CAM: ON";
-      btnHand.classList.add("active");
-      camWrapper.classList.add("cursor-active");
-      camStatusText.textContent = "ONLINE";
-      camStatusText.className = "status-online";
-      camBadge.textContent = "HAND CAM ON";
-      startCamFeed();
-      gestureGuide.innerHTML = HAND_GUIDE_HTML;
-      subtitle.textContent = "Hand Cam ON. 2 Hands Open = Water | Point = Square | V = Vortex | Pinch = Sphere.";
-      pollHandsLoop();
+      if (cursorEnabled) { cursorEnabled = false; setBtnLabel("btn-cursor", "CURSOR: OFF"); $("btn-cursor").classList.remove("active"); }
+      const r = await api().toggle_hand_cam(true);
+      if (!r || !r.active) { subtitle.textContent = (r && r.error) || "Webcam busy."; hideCamFeed(); return; }
+      handEnabled = true; setBtnLabel("btn-hand", "CAM: ON"); $("btn-hand").classList.add("active");
+      $("cam-status-text").textContent = "LIVE"; $("cam-status-text").className = "status-online";
+      startCamFeed(); pollHandsLoop();
     } else {
-      handEnabled = false;
-      window.DiabloGraphics.setHands([], false, "STANDBY");
-      await callBackendToggle("sword", false);
-      btnHand.textContent = "CAM: OFF";
-      btnHand.classList.remove("active");
-      showFeedOff();
-      subtitle.textContent = "Sword Hand Cam OFF.";
+      handEnabled = false; window.DiabloGraphics.setHands([], false, "STANDBY");
+      await api().toggle_hand_cam(false);
+      setBtnLabel("btn-hand", "CAM: OFF"); $("btn-hand").classList.remove("active"); hideCamFeed();
     }
   }
 
-  btnMic.addEventListener("click", toggleMic);
-  btnHand.addEventListener("click", toggleHandCam);
-  btnCursor.addEventListener("click", toggleCursor);
+  $("btn-mic").addEventListener("click", toggleMic);
+  $("btn-hand").addEventListener("click", toggleHandCam);
+  $("btn-cursor").addEventListener("click", toggleCursor);
 
-  // --- 6. NON-BLOCKING CHAT / COMMAND INPUT ---
-  cmdForm.addEventListener("submit", (e) => {
+  $("cmd-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const text = cmdInput.value.trim();
-    if (!text) return;
-    cmdInput.value = "";
-    subtitle.textContent = `YOU: ${text}  •  Thinking...`;
-
-    if (window.pywebview && window.pywebview.api && window.pywebview.api.handle_command) {
-      window.pywebview.api.handle_command(text).catch((err) => {
-        console.warn("handle_command error:", err);
-        fetch("http://127.0.0.1:8765/api/command_async", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ command: text })
-        }).catch(() => {});
-      });
-    } else {
-      fetch("http://127.0.0.1:8765/api/command_async", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ command: text })
-      }).catch((err) => console.warn("fallback command error:", err));
-    }
+    const txt = $("cmd-input").value.trim(); if (!txt) return;
+    $("cmd-input").value = ""; subtitle.textContent = `YOU: ${txt}`; statePill.textContent = "THINKING";
+    api() && api().handle_command(txt).catch(() => {});
   });
 
-  // --- 7. CREEPY NEURAL ECG & SPECTRAL OSCILLOSCOPE (Zero UI Lag, 18 FPS) ---
-  if (creepyGraph) {
-    const gCtx = creepyGraph.getContext("2d");
-    const gw = creepyGraph.width;
-    const gh = creepyGraph.height;
-    const ecgHist = new Array(64).fill(0);
-    let ecgPhase = 0;
-
-    setInterval(() => {
-      const gfx = window.DiabloGraphics ? window.DiabloGraphics.state : null;
-      const lvl = gfx ? gfx.audioLevel || 0 : 0;
-      const active = (gfx && (gfx.voiceActive || gfx.forceFace || (gfx.handsLandmarks && gfx.handsLandmarks.length > 0))) || cursorEnabled;
-      const bpm = Math.round(62 + lvl * 78 + (active ? 14 : 0) + (Math.random() * 4 - 2));
-      if (bpmVal) bpmVal.textContent = `${bpm} BPM`;
-
-      ecgPhase = (ecgPhase + (active ? 0.24 : 0.14)) % 1.0;
-      let val = Math.sin(ecgPhase * Math.PI * 2) * 0.08 + (Math.random() - 0.5) * (0.06 + lvl * 0.45);
-      if (ecgPhase > 0.42 && ecgPhase < 0.46) val = -0.32;
-      else if (ecgPhase >= 0.46 && ecgPhase < 0.51) val = 0.88 + lvl * 0.25;
-      else if (ecgPhase >= 0.51 && ecgPhase < 0.56) val = -0.58 - lvl * 0.2;
-      else if (ecgPhase >= 0.62 && ecgPhase < 0.72) val = 0.24;
-
-      ecgHist.shift();
-      ecgHist.push(Math.max(-1, Math.min(1, val)));
-
-      gCtx.clearRect(0, 0, gw, gh);
-      gCtx.strokeStyle = "rgba(255, 26, 53, 0.14)";
-      gCtx.lineWidth = 1;
-      gCtx.beginPath();
-      gCtx.moveTo(0, gh * 0.5);
-      gCtx.lineTo(gw, gh * 0.5);
-      gCtx.stroke();
-
-      // Eerie background spectral bars
-      gCtx.fillStyle = "rgba(255, 26, 53, 0.22)";
-      const bars = 24;
-      const barW = gw / bars;
-      for (let b = 0; b < bars; b++) {
-        const s = Math.abs(ecgHist[(b * 2) % ecgHist.length]);
-        const bh = Math.max(3, s * gh * 0.55 + (active ? Math.random() * 8 : 2));
-        gCtx.fillRect(b * barW + 1, gh - bh, Math.max(2, barW - 3), bh);
-      }
-
-      // Razor crimson ECG heartbeat wave
-      gCtx.strokeStyle = active ? "#ff4d63" : "#ff1a35";
-      gCtx.lineWidth = 1.6;
-      gCtx.beginPath();
-      for (let i = 0; i < ecgHist.length; i++) {
-        const px = (i / (ecgHist.length - 1)) * gw;
-        const py = gh * 0.48 - ecgHist[i] * (gh * 0.38);
-        if (i === 0) gCtx.moveTo(px, py);
-        else gCtx.lineTo(px, py);
-      }
-      gCtx.stroke();
-    }, 55);
-  }
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { pdfOverlay.classList.add("hidden"); phoneOverlay.classList.add("hidden"); hubOverlay.classList.add("hidden"); }
+  });
 
   window.diabloUI = {
-    setSubtitle(msg) { subtitle.textContent = msg; },
-    setSpeaking(active, level = 0.6) { window.DiabloGraphics.setAudio(active, level); },
+    setSubtitle(msg) {
+      subtitle.textContent = msg;
+      if (msg.includes("Thinking")) statePill.textContent = "THINKING";
+      else if (!micEnabled) statePill.textContent = "READY";
+    },
+    setSpeaking(active, level = 0.6) {
+      window.DiabloGraphics && window.DiabloGraphics.setAudio(active, level);
+      statePill.textContent = active ? "SPEAKING" : (micEnabled ? "LISTENING" : "READY");
+    },
+    setTheme(t) { applyTheme(t, false); },
+    showToast,
+    showConfirm(p) { pendingConfirmId = p.id || ""; $("confirm-prompt").textContent = p.prompt || "Approve?"; confirmOverlay.classList.remove("hidden"); },
+    hideConfirm() { confirmOverlay.classList.add("hidden"); pendingConfirmId = ""; },
+    openHub(tab = "apps") { hubOverlay.classList.remove("hidden"); switchHubTab(tab); },
+    openRemote() { openRemoteModal(); },
     toggleCam() { toggleHandCam(); },
-    toggleMic() { toggleMic(); }
+    toggleMic() { toggleMic(); },
+    syncMicState(on) {
+      micEnabled = !!on;
+      setBtnLabel("btn-mic", micEnabled ? "MIC: ON" : "MIC: OFF");
+      $("btn-mic").classList.toggle("active", micEnabled);
+      if (!micEnabled) {
+        if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+        if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+        window.DiabloGraphics && window.DiabloGraphics.setAudio(false, 0);
+        statePill.textContent = "READY";
+      } else {
+        statePill.textContent = "LISTENING";
+      }
+    },
   };
 })();

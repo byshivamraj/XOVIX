@@ -2,375 +2,550 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>DIABLO AI — Phone Remote</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>DIABLO Remote</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
-    body {
-      background: #08080a;
-      color: #ff3344;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      height: 100dvh;
-      overflow-y: auto;
-    }
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding-bottom: 8px;
-      border-bottom: 1px solid rgba(255, 30, 50, 0.3);
-    }
-    h1 { font-size: 1.05rem; letter-spacing: 2px; text-shadow: 0 0 10px rgba(255, 30, 50, 0.6); }
-    .status-badge {
-      font-size: 0.7rem;
-      padding: 3px 9px;
-      border: 1px solid #ff3344;
-      border-radius: 12px;
-      background: rgba(255, 30, 50, 0.18);
-      letter-spacing: 1px;
-    }
-    .hud-box {
-      background: rgba(20, 10, 12, 0.9);
-      border: 1px solid rgba(255, 30, 50, 0.35);
-      border-radius: 8px;
-      padding: 10px 12px;
-      min-height: 48px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      font-size: 0.84rem;
-      color: #fff;
-      line-height: 1.35;
-      user-select: text;
-      -webkit-user-select: text;
-    }
-    .cmd-group { display: flex; gap: 8px; }
-    input[type="text"] {
-      flex: 1;
-      background: rgba(15, 15, 18, 0.95);
-      border: 1px solid rgba(255, 30, 50, 0.45);
-      border-radius: 6px;
-      color: #fff;
-      padding: 11px 12px;
-      font-size: 0.92rem;
-      outline: none;
-    }
-    input[type="text"]:focus { border-color: #ff3344; box-shadow: 0 0 8px rgba(255, 30, 50, 0.4); }
-    button {
-      background: rgba(255, 30, 50, 0.16);
-      border: 1px solid #ff3344;
-      color: #ff3344;
-      font-weight: bold;
-      border-radius: 6px;
-      padding: 10px 14px;
-      cursor: pointer;
-      letter-spacing: 1px;
-      touch-action: manipulation;
-    }
-    button:active { background: #ff3344; color: #000; }
-    .btn-mic-large {
-      padding: 14px;
-      font-size: 1rem;
-      border-radius: 8px;
-      background: rgba(255, 30, 50, 0.25);
-      color: #fff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-    }
-    .btn-mic-large.recording {
-      background: #ff1a2a;
-      color: #000;
-      animation: pulse 0.9s infinite alternate;
-    }
-    @keyframes pulse { from { opacity: 0.72; } to { opacity: 1; } }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+    html, body { background: #08080a; color: #f2f2f6; font-family: system-ui, -apple-system, sans-serif; min-height: 100dvh; }
+    body { display: flex; flex-direction: column; gap: 6px; padding: 6px 6px max(8px, env(safe-area-inset-bottom)); }
+    .hidden { display: none !important; }
 
-    .trackpad {
-      flex: 1;
-      min-height: 170px;
-      background: rgba(12, 12, 16, 0.95);
-      border: 1px dashed rgba(255, 30, 50, 0.5);
-      border-radius: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      padding: 12px;
-      color: rgba(255, 130, 130, 0.65);
-      font-size: 0.78rem;
-      letter-spacing: 1px;
-      touch-action: none;
-    }
-    .click-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-    }
-    .quick-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
-    .quick-grid button {
-      padding: 11px 6px;
-      font-size: 0.74rem;
-    }
+    .pin-gate { position: fixed; inset: 0; z-index: 99; background: #08080a; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; }
+    .pin-gate h1 { font-size: 1.15rem; letter-spacing: 0.16em; color: #ff2b4a; }
+    .pin-gate input { width: 200px; text-align: center; font-size: 1.5rem; letter-spacing: 8px; background: #141418; border: 1px solid #ff2b4a; color: #fff; border-radius: 8px; padding: 10px; user-select: text; -webkit-user-select: text; }
+
+    .bar { display: flex; align-items: center; gap: 6px; background: #121216; border: 1px solid #26262e; border-radius: 8px; padding: 5px 8px; }
+    .brand { font-weight: 800; font-size: 0.84rem; letter-spacing: 0.12em; color: #ff2b4a; margin-right: auto; }
+    .pill { font-size: 0.62rem; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: #11301e; color: #00e676; }
+    .pill.off { background: #361318; color: #ff7082; }
+    select, button, input[type="text"] { font-family: inherit; font-size: 0.72rem; font-weight: 700; color: #f2f2f6; background: #1b1b22; border: 1px solid #30303a; border-radius: 7px; padding: 7px 8px; }
+    select { padding: 5px 6px; font-size: 0.68rem; }
+    button { cursor: pointer; touch-action: manipulation; }
+    button:active { background: #ff2b4a; color: #000; border-color: #ff2b4a; }
+    .pri { background: #ff2b4a; color: #000; border-color: #ff2b4a; }
+    .on { background: #00c4d6; color: #000; border-color: #00c4d6; }
+    input[type="text"] { flex: 1; min-width: 0; background: #111116; user-select: text; -webkit-user-select: text; font-weight: 500; font-size: 0.82rem; }
+
+    .stage { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border: 1px solid #2c2c36; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .stage img, .stage video { width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
+
+    .pad { width: 100%; height: 142px; background: #111116; border: 1px dashed #3d8ea0; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; color: #7cd4e6; letter-spacing: 0.08em; touch-action: none; }
+    .row { display: flex; gap: 5px; align-items: center; }
+    .g5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+    .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .kb { display: flex; flex-direction: column; gap: 5px; background: #121216; border: 1px solid #26262e; border-radius: 8px; padding: 6px; }
+    .msg { font-size: 0.74rem; color: #b8b8c4; padding: 5px 8px; background: #121216; border-radius: 6px; border: 1px solid #22222a; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+    .confirm { background: #2c0d14; border: 1px solid #ff2b4a; border-radius: 8px; padding: 7px; display: flex; flex-direction: column; gap: 6px; font-size: 0.78rem; }
+
+    .fs { position: fixed; inset: 0; z-index: 150; background: #000; display: none; flex-direction: column; }
+    .fs.open { display: flex; }
+    .fs-view { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .fs-view img, .fs-view video { width: 100%; height: 100%; object-fit: contain; touch-action: none; }
+    .fs-btns { position: absolute; top: max(6px, env(safe-area-inset-top)); right: 6px; display: flex; gap: 5px; z-index: 160; }
+    .fs-btns button { background: rgba(14,14,18,0.88); padding: 6px 10px; font-size: 0.68rem; }
+    .fs-drawer { background: #101015; border-top: 1px solid #2c2c36; padding: 6px 6px max(6px, env(safe-area-inset-bottom)); display: none; flex-direction: column; gap: 5px; }
+    .fs-drawer.open { display: flex; }
+    .fs-drawer .pad { height: 120px; }
   </style>
 </head>
 <body>
-  <header>
+  <div class="pin-gate hidden" id="pin-gate">
     <h1>DIABLO REMOTE</h1>
-    <span class="status-badge" id="conn-status">ONLINE</span>
-  </header>
-
-  <div class="hud-box" id="hud-text">Diablo AI connected and ready.</div>
-
-  <div class="click-row">
-    <button class="btn-mic-large" id="btn-voice" type="button" style="font-size:0.86rem;padding:12px 8px;">🎤 SPEAK (PHONE)</button>
-    <button class="btn-mic-large" id="btn-pc-mic" type="button" style="font-size:0.86rem;padding:12px 8px;">🎙 PC MIC: OFF</button>
+    <input type="tel" id="pin-in" maxlength="6" placeholder="000000" />
+    <button type="button" id="pin-go" class="pri" style="width:200px;padding:11px;">CONNECT</button>
+    <p id="pin-err" style="font-size:0.75rem;color:#ff6b7a;"></p>
   </div>
 
-  <form class="cmd-group" id="cmd-form">
-    <input type="text" id="cmd-text" placeholder="Type or tap keyboard mic 🎙..." autocomplete="off" />
-    <button type="submit">SEND</button>
+  <!-- Minimal HD Header (no quality dropdown — always crisp HD!) -->
+  <div class="bar">
+    <span class="brand">DIABLO HD</span>
+    <span class="pill" id="conn">...</span>
+    <select id="mon-sel"><option value="1">D1</option></select>
+    <span id="fps" style="font-size:0.65rem;color:#00e5ff;min-width:38px;text-align:right;">--</span>
+    <button type="button" id="btn-pause" style="padding:5px 8px;">⏸</button>
+    <button type="button" id="btn-fs" class="pri" style="padding:5px 9px;">⛶ FULL</button>
+  </div>
+
+  <div class="confirm hidden" id="conf-box">
+    <span id="conf-txt">Approve action?</span>
+    <div class="g2">
+      <button type="button" id="conf-yes" style="background:#00e676;color:#000;border-color:#00e676;">ALLOW</button>
+      <button type="button" id="conf-no">CANCEL</button>
+    </div>
+  </div>
+
+  <!-- Crisp HD Live PC Screen (WebRTC H.264/VP8 auto-upgrade + WS 30+ FPS fallback!) -->
+  <div class="stage">
+    <video id="rtc-main" class="hidden" autoplay playsinline muted></video>
+    <img id="scr-main" alt="PC Screen" />
+  </div>
+
+  <div class="g2">
+    <button type="button" id="btn-fs2" class="pri">⛶ FULLSCREEN</button>
+    <button type="button" id="btn-keys-tog">⌨ KEYPAD</button>
+  </div>
+
+  <!-- Silky Real-Time Cursor Pad -->
+  <div class="pad" id="pad-main">CURSOR PAD • DRAG / TAP / 2-FINGER RIGHT-CLICK</div>
+  <div class="g5">
+    <button type="button" onclick="btnClick('click')">L-CLK</button>
+    <button type="button" onclick="btnClick('dbl')">DBL</button>
+    <button type="button" onclick="btnClick('rclk')">R-CLK</button>
+    <button type="button" onclick="btnScroll(450)">▲</button>
+    <button type="button" onclick="btnScroll(-450)">▼</button>
+  </div>
+  <div class="row" style="font-size:0.66rem;color:#888;padding:0 2px;">
+    <span>SPD</span>
+    <input type="range" id="spd" min="1.4" max="5.0" step="0.2" value="3.0" style="flex:1;accent-color:#00c4d6;" />
+    <span id="spd-v">3.0×</span>
+    <button type="button" onclick="quickSys('volume_down')" style="padding:5px 7px;">V-</button>
+    <button type="button" onclick="quickSys('toggle_mute')" style="padding:5px 7px;">M</button>
+    <button type="button" onclick="quickSys('volume_up')" style="padding:5px 7px;">V+</button>
+  </div>
+
+  <!-- Flat Keypad -->
+  <div class="kb hidden" id="kb-main">
+    <div class="row">
+      <input type="text" id="t-in" placeholder="Type text to PC..." autocomplete="off" />
+      <button type="button" onclick="sendType('t-in',false)">TYPE</button>
+      <button type="button" class="pri" onclick="sendType('t-in',true)">↵</button>
+    </div>
+    <div class="g5">
+      <button type="button" onclick="key('esc')">ESC</button>
+      <button type="button" onclick="key('tab')">TAB</button>
+      <button type="button" onclick="key('backspace')">⌫</button>
+      <button type="button" onclick="key('space')">SPC</button>
+      <button type="button" onclick="key('enter')">ENT</button>
+      <button type="button" onclick="hot('ctrl+c')">C+C</button>
+      <button type="button" onclick="hot('ctrl+v')">C+V</button>
+      <button type="button" onclick="hot('ctrl+z')">C+Z</button>
+      <button type="button" onclick="hot('alt+tab')">A+Tab</button>
+      <button type="button" onclick="hot('win+d')">Desk</button>
+      <button type="button" onclick="key('left')">←</button>
+      <button type="button" onclick="key('up')">↑</button>
+      <button type="button" onclick="key('down')">↓</button>
+      <button type="button" onclick="key('right')">→</button>
+      <button type="button" onclick="quickSys('lock_pc')">🔒</button>
+    </div>
+  </div>
+
+  <form class="row" id="cmd-form">
+    <button type="button" id="btn-mic" style="padding:8px 10px;">🎤</button>
+    <input type="text" id="cmd-in" placeholder="Ask Diablo..." autocomplete="off" />
+    <button type="submit" class="pri" style="padding:8px 12px;">SEND</button>
   </form>
+  <div class="msg" id="hud">Ready.</div>
 
-  <div class="trackpad" id="trackpad">
-    <span>TOUCHPAD: DRAG TO MOVE • TAP TO CLICK • 2-FINGER TAP = RIGHT CLICK</span>
-  </div>
-
-  <div class="click-row">
-    <button type="button" onclick="sendAction('click')">LEFT CLICK</button>
-    <button type="button" onclick="sendAction('right_click')">RIGHT CLICK</button>
-  </div>
-
-  <div class="quick-grid">
-    <button type="button" onclick="sendAction('scroll', {amount: 450})">▲ SCROLL UP</button>
-    <button type="button" onclick="sendAction('scroll', {amount: -450})">▼ SCROLL DOWN</button>
-    <button type="button" onclick="sendAction('close_tab')">✖ CLOSE TAB</button>
-    <button type="button" onclick="sendAction('volume_down', {step: 15})">🔉 VOL -</button>
-    <button type="button" onclick="sendAction('toggle_mute')">🔇 MUTE</button>
-    <button type="button" onclick="sendAction('volume_up', {step: 15})">🔊 VOL +</button>
-    <button type="button" onclick="sendAction('minimize_all')">_ MINIMIZE</button>
-    <button type="button" onclick="sendAction('close_window')">⏻ CLOSE APP</button>
-    <button type="button" onclick="sendAction('press', {key: 'enter'})">⏎ ENTER</button>
+  <!-- Fullscreen HD Live Screen -->
+  <div class="fs" id="fs">
+    <div class="fs-view">
+      <video id="rtc-fs" class="hidden" autoplay playsinline muted></video>
+      <img id="scr-fs" alt="Fullscreen PC" />
+      <div class="fs-btns">
+        <button type="button" id="fs-pad-btn">PAD</button>
+        <button type="button" id="fs-kb-btn">KEYS</button>
+        <button type="button" id="fs-exit" class="pri">✕</button>
+      </div>
+    </div>
+    <div class="fs-drawer" id="fs-pad-d">
+      <div class="pad" id="pad-fs">CURSOR PAD</div>
+      <div class="g5">
+        <button type="button" onclick="btnClick('click')">L-CLK</button>
+        <button type="button" onclick="btnClick('dbl')">DBL</button>
+        <button type="button" onclick="btnClick('rclk')">R-CLK</button>
+        <button type="button" onclick="btnScroll(450)">▲</button>
+        <button type="button" onclick="btnScroll(-450)">▼</button>
+      </div>
+    </div>
+    <div class="fs-drawer" id="fs-kb-d">
+      <div class="row">
+        <input type="text" id="fs-t-in" placeholder="Type text..." autocomplete="off" />
+        <button type="button" onclick="sendType('fs-t-in',false)">TYPE</button>
+        <button type="button" class="pri" onclick="sendType('fs-t-in',true)">↵</button>
+      </div>
+      <div class="g5">
+        <button type="button" onclick="key('esc')">ESC</button>
+        <button type="button" onclick="key('tab')">TAB</button>
+        <button type="button" onclick="key('backspace')">⌫</button>
+        <button type="button" onclick="key('space')">SPC</button>
+        <button type="button" onclick="key('enter')">ENT</button>
+        <button type="button" onclick="hot('ctrl+c')">C+C</button>
+        <button type="button" onclick="hot('ctrl+v')">C+V</button>
+        <button type="button" onclick="hot('ctrl+z')">C+Z</button>
+        <button type="button" onclick="hot('alt+tab')">A+Tab</button>
+        <button type="button" onclick="hot('win+d')">Desk</button>
+        <button type="button" onclick="key('left')">←</button>
+        <button type="button" onclick="key('up')">↑</button>
+        <button type="button" onclick="key('down')">↓</button>
+        <button type="button" onclick="key('right')">→</button>
+        <button type="button" onclick="key('win')">WIN</button>
+      </div>
+    </div>
   </div>
 
   <script>
-    const hudText = document.getElementById("hud-text");
-    const connStatus = document.getElementById("conn-status");
-    const cmdForm = document.getElementById("cmd-form");
-    const cmdText = document.getElementById("cmd-text");
-    const btnVoice = document.getElementById("btn-voice");
-    const btnPcMic = document.getElementById("btn-pc-mic");
-    const trackpad = document.getElementById("trackpad");
-    let isRecording = false;
-    let isSendingCommand = false;
-    let pcMicOn = false;
+    const qs = new URLSearchParams(location.search);
+    let token = qs.get("token") || localStorage.getItem("diablo_token") || "";
+    if (qs.get("token")) localStorage.setItem("diablo_token", token);
 
-    if (btnPcMic) {
-      btnPcMic.addEventListener("click", async () => {
-        pcMicOn = !pcMicOn;
-        try {
-          const r = await fetch("/api/toggle_mic", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ enable: pcMicOn })
-          });
-          const d = await r.json();
-          pcMicOn = !!(d && d.active);
-        } catch (e) {
-          pcMicOn = false;
-        }
-        btnPcMic.classList.toggle("recording", pcMicOn);
-        btnPcMic.textContent = pcMicOn ? "🎙 PC MIC: ON" : "🎙 PC MIC: OFF";
-        hudText.textContent = pcMicOn ? "PC Microphone ON — speak to your PC!" : "PC Microphone OFF.";
-      });
-    }
-
-    async function sendCommand(text) {
-      const clean = (text || "").trim();
-      if (!clean) return;
-      isSendingCommand = true;
-      hudText.textContent = "YOU: " + clean + " • Thinking...";
-      try {
-        const res = await fetch("/api/command", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ command: clean })
-        });
-        const data = await res.json();
-        hudText.textContent = "DIABLO: " + (data.reply || "Done.");
-        connStatus.textContent = "ONLINE";
-      } catch (err) {
-        hudText.textContent = "Failed to reach Diablo PC server.";
-        connStatus.textContent = "RETRY";
-      } finally {
-        isSendingCommand = false;
-      }
-    }
-
-    async function sendAction(action, extra = {}) {
-      try {
-        await fetch("/api/action", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: action, ...extra })
-        });
-      } catch (e) {}
-    }
-
-    cmdForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const val = cmdText.value.trim();
-      if (!val) return;
-      cmdText.value = "";
-      sendCommand(val);
+    const $ = (id) => document.getElementById(id);
+    const scrMain = $("scr-main"), scrFs = $("scr-fs"), rtcMain = $("rtc-main"), rtcFs = $("rtc-fs"), fsEl = $("fs");
+    let paused = false, isFs = false, prevBlob = "", confId = "", dragging = false;
+    let rec = null, chunks = [], busyCmd = false;
+    let ws = null, wsReady = false, wsRetries = 0, useFallback = false;
+    let pc = null, rtcActive = false, rtcStream = null;
+    let fpsCount = 0, fpsWin = performance.now();
+    let spd = parseFloat(localStorage.getItem("diablo_pad_spd3") || "3.0") || 3.0;
+    $("spd").value = String(spd);
+    $("spd-v").textContent = spd.toFixed(1) + "×";
+    $("spd").addEventListener("input", () => {
+      spd = parseFloat($("spd").value) || 3.0;
+      $("spd-v").textContent = spd.toFixed(1) + "×";
+      try { localStorage.setItem("diablo_pad_spd3", String(spd)); } catch (e) {}
     });
 
-    // Periodically sync HUD when idle so phone always reflects PC state
-    setInterval(async () => {
-      if (isSendingCommand) return;
+    function req(url, opts = {}) {
+      opts.headers = { ...(opts.headers || {}), ...(token ? { "X-Diablo-Token": token } : {}) };
+      return fetch(url, opts).then((r) => {
+        if (r.status === 401) { $("pin-gate").classList.remove("hidden"); $("conn").textContent = "LOCK"; $("conn").classList.add("off"); }
+        return r;
+      });
+    }
+
+    function paintBlob(blob) {
+      const url = URL.createObjectURL(blob);
+      const img = isFs ? scrFs : scrMain;
+      img.src = url;
+      if (prevBlob) URL.revokeObjectURL(prevBlob);
+      prevBlob = url;
+      fpsCount++;
+      const now = performance.now();
+      if (now - fpsWin >= 900) {
+        $("fps").textContent = `${Math.round((fpsCount * 1000) / (now - fpsWin))}fps`;
+        fpsCount = 0; fpsWin = now;
+      }
+    }
+
+    function wsSend(msg) {
+      if (wsReady && ws && ws.readyState === 1) { ws.send(msg); return true; }
+      return false;
+    }
+
+    // Real-time Full-Duplex Binary WebSocket (zero-lag cursor + locked HD screen!)
+    function connectWs() {
+      if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+      wsReady = false;
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${proto}//${location.host}/ws${token ? "?token=" + encodeURIComponent(token) : ""}`;
       try {
-        const r = await fetch("/api/status", { cache: "no-store" });
-        if (r.ok) {
-          const d = await r.json();
-          if (d && d.status) hudText.textContent = d.status;
-          connStatus.textContent = "ONLINE";
-        }
-      } catch (e) {
-        connStatus.textContent = "OFFLINE";
-      }
-    }, 2500);
-
-    // Coalesced zero-congestion trackpad engine (max 1 HTTP request in flight!)
-    let lastX = 0, lastY = 0;
-    let accumDx = 0, accumDy = 0;
-    let totalMoved = 0;
-    let touchStartTime = 0;
-    let maxTouches = 0;
-    let moveInFlight = false;
-
-    function flushMouseMove() {
-      if (moveInFlight) return;
-      const dx = Math.round(accumDx);
-      const dy = Math.round(accumDy);
-      if (dx === 0 && dy === 0) return;
-      accumDx -= dx;
-      accumDy -= dy;
-      moveInFlight = true;
-      fetch("/api/mouse_move", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dx, dy })
-      })
-        .catch(() => {})
-        .finally(() => {
-          moveInFlight = false;
-          if (Math.abs(accumDx) >= 1 || Math.abs(accumDy) >= 1) {
-            flushMouseMove();
+        const sock = new WebSocket(url);
+        sock.binaryType = "blob";
+        ws = sock;
+        sock.onopen = () => {
+          wsReady = true; wsRetries = 0; useFallback = false;
+          if (!rtcActive) { $("conn").textContent = "30FPS"; $("conn").classList.remove("off"); }
+          sock.send((paused || document.hidden || rtcActive) ? "x:1" : `f:${$("mon-sel").value || 1}:1`);
+        };
+        sock.onmessage = (ev) => {
+          if (ev.data instanceof Blob) {
+            // Continuous 30 FPS push — zero stop-and-wait ACK delay!
+            paintBlob(ev.data);
           }
+        };
+        sock.onclose = () => {
+          wsReady = false;
+          if (ws === sock) {
+            wsRetries++;
+            if (wsRetries >= 2) { useFallback = true; runHttpFallback(); }
+            setTimeout(connectWs, Math.min(4000, 700 * wsRetries));
+          }
+        };
+        sock.onerror = () => { try { sock.close(); } catch (e) {} };
+      } catch (e) {
+        useFallback = true;
+        runHttpFallback();
+      }
+    }
+
+    // Automatic HD HTTP fallback if a proxy ever blocks WebSocket
+    let fbRunning = false;
+    async function runHttpFallback() {
+      if (fbRunning) return;
+      fbRunning = true;
+      try {
+        while (useFallback && !wsReady) {
+          if (paused || document.hidden) { await new Promise((z) => setTimeout(z, 250)); continue; }
+          try {
+            const r = await req(`/api/screen_snapshot?mon=${$("mon-sel").value || 1}${token ? "&token=" + encodeURIComponent(token) : ""}&t=${Date.now()}`, { cache: "no-store" });
+            if (r.ok) paintBlob(await r.blob());
+          } catch (e) { await new Promise((z) => setTimeout(z, 250)); }
+        }
+      } finally { fbRunning = false; }
+    }
+
+    $("pin-go").addEventListener("click", async () => {
+      const p = $("pin-in").value.trim();
+      const r = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: p }) });
+      if (r.ok) { token = p; localStorage.setItem("diablo_token", p); $("pin-gate").classList.add("hidden"); $("pin-err").textContent = ""; boot(); }
+      else $("pin-err").textContent = "Wrong PIN.";
+    });
+
+    function setRtcMode(on) {
+      rtcActive = !!on;
+      rtcMain.classList.toggle("hidden", !rtcActive);
+      scrMain.classList.toggle("hidden", rtcActive);
+      rtcFs.classList.toggle("hidden", !rtcActive);
+      scrFs.classList.toggle("hidden", rtcActive);
+      if (rtcActive) {
+        $("conn").textContent = "H.264"; $("conn").classList.remove("off");
+        $("fps").textContent = "RTC";
+        if (rtcStream) { rtcMain.srcObject = rtcStream; rtcFs.srcObject = rtcStream; }
+        wsSend("x:1"); // Stop duplicate JPEG pushes; WS stays dedicated to 0.012ms cursor!
+      } else {
+        rtcMain.srcObject = null; rtcFs.srcObject = null;
+        if (wsReady) { $("conn").textContent = "30FPS"; if (!paused && !document.hidden) wsSend(`f:${$("mon-sel").value || 1}:1`); }
+      }
+    }
+
+    async function startWebRTC() {
+      if (!window.RTCPeerConnection) return;
+      if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+      try {
+        const peer = new RTCPeerConnection({ iceServers: [] });
+        pc = peer;
+        peer.addTransceiver("video", { direction: "recvonly" });
+        peer.ontrack = (ev) => {
+          rtcStream = ev.streams[0] || new MediaStream([ev.track]);
+        };
+        peer.onconnectionstatechange = () => {
+          if (pc !== peer) return;
+          if (peer.connectionState === "connected" && rtcStream) setRtcMode(true);
+          else if (["failed", "closed", "disconnected"].includes(peer.connectionState)) {
+            if (rtcActive) setRtcMode(false);
+          }
+        };
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        // Wait briefly for local ICE gathering (fast on LAN / Tailscale)
+        if (peer.iceGatheringState !== "complete") {
+          await new Promise((res) => {
+            const tm = setTimeout(res, 1200);
+            peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === "complete") { clearTimeout(tm); res(); } };
+          });
+        }
+        const r = await req("/api/webrtc_offer", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sdp: peer.localDescription.sdp, type: peer.localDescription.type, mon: Number($("mon-sel").value || 1), fps: 30 }),
         });
+        if (!r.ok) { peer.close(); return; }
+        const ans = await r.json();
+        if (!ans.ok || !ans.sdp) { peer.close(); return; }
+        await peer.setRemoteDescription({ type: ans.type || "answer", sdp: ans.sdp });
+      } catch (e) {
+        if (rtcActive) setRtcMode(false);
+      }
     }
 
-    trackpad.addEventListener("touchstart", (e) => {
-      e.preventDefault();
-      maxTouches = Math.max(maxTouches, e.touches.length);
-      if (e.touches.length === 1) {
-        lastX = e.touches[0].clientX;
-        lastY = e.touches[0].clientY;
-        totalMoved = 0;
-        touchStartTime = Date.now();
-      }
-    }, { passive: false });
-
-    trackpad.addEventListener("touchmove", (e) => {
-      e.preventDefault();
-      if (e.touches.length === 1) {
-        const rawDx = e.touches[0].clientX - lastX;
-        const rawDy = e.touches[0].clientY - lastY;
-        lastX = e.touches[0].clientX;
-        lastY = e.touches[0].clientY;
-        totalMoved += Math.hypot(rawDx, rawDy);
-        // Smooth velocity gain for fast whole-screen sweep without shaking
-        const speed = Math.hypot(rawDx, rawDy);
-        const gain = speed > 14 ? 2.8 : (speed > 4 ? 2.1 : 1.5);
-        accumDx += rawDx * gain;
-        accumDy += rawDy * gain;
-        flushMouseMove();
-      }
-    }, { passive: false });
-
-    trackpad.addEventListener("touchend", (e) => {
-      e.preventDefault();
-      const elapsed = Date.now() - touchStartTime;
-      if (e.touches.length === 0) {
-        if (maxTouches >= 2 && totalMoved < 18 && elapsed < 320) {
-          sendAction("right_click");
-        } else if (maxTouches === 1 && totalMoved < 10 && elapsed < 260) {
-          sendAction("click");
+    async function boot() {
+      try {
+        const mr = await req("/api/monitors");
+        if (mr.ok) {
+          const md = await mr.json();
+          if (md.monitors && md.monitors.length) $("mon-sel").innerHTML = md.monitors.map((m) => `<option value="${Number(m.index)}">D${Number(m.index)}</option>`).join("");
         }
-        maxTouches = 0;
-        totalMoved = 0;
-      }
-    }, { passive: false });
-
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-    function fallbackKeyboardVoiceNotice(reason) {
-      hudText.textContent = reason + " Tap keyboard 🎙 mic below to speak & press SEND (or turn on PC MIC).";
-      cmdText.focus();
+      } catch (e) {}
+      connectWs();
+      startWebRTC();
     }
 
-    if (SpeechRecognition && (window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
-      const recognizer = new SpeechRecognition();
-      recognizer.lang = "en-IN";
-      recognizer.continuous = false;
-      recognizer.interimResults = false;
+    $("mon-sel").addEventListener("change", () => {
+      if (rtcActive) startWebRTC();
+      else wsSend(`f:${$("mon-sel").value || 1}:1`);
+    });
+    $("btn-pause").addEventListener("click", () => {
+      paused = !paused; $("btn-pause").textContent = paused ? "▶" : "⏸";
+      if (rtcStream) rtcStream.getVideoTracks().forEach((t) => { t.enabled = !paused; });
+      if (!rtcActive) wsSend(paused ? "x:1" : `f:${$("mon-sel").value || 1}:1`);
+      $("fps").textContent = paused ? "OFF" : (rtcActive ? "RTC" : "--");
+    });
+    $("btn-keys-tog").addEventListener("click", () => { const hid = $("kb-main").classList.toggle("hidden"); $("btn-keys-tog").classList.toggle("on", !hid); });
+    document.addEventListener("visibilitychange", () => wsSend(document.hidden || paused ? "x:1" : `f:${$("mon-sel").value || 1}:1`));
 
-      recognizer.onstart = () => {
-        isRecording = true;
-        btnVoice.classList.add("recording");
-        btnVoice.textContent = "🔴 LISTENING...";
-      };
+    function openFs() {
+      isFs = true; fsEl.classList.add("open");
+      if (fsEl.requestFullscreen) fsEl.requestFullscreen().catch(() => {});
+      else if (fsEl.webkitRequestFullscreen) fsEl.webkitRequestFullscreen();
+      if (scrMain.src) scrFs.src = scrMain.src;
+      wsSend(`f:${$("mon-sel").value || 1}:1`);
+    }
+    function closeFs() {
+      isFs = false; fsEl.classList.remove("open");
+      $("fs-pad-d").classList.remove("open"); $("fs-kb-d").classList.remove("open");
+      $("fs-pad-btn").classList.remove("on"); $("fs-kb-btn").classList.remove("on");
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      if (scrFs.src) scrMain.src = scrFs.src;
+      wsSend(`f:${$("mon-sel").value || 1}:1`);
+    }
+    $("btn-fs").addEventListener("click", openFs);
+    $("btn-fs2").addEventListener("click", openFs);
+    $("fs-exit").addEventListener("click", closeFs);
+    document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && isFs) closeFs(); });
+    $("fs-pad-btn").addEventListener("click", () => {
+      const o = $("fs-pad-d").classList.toggle("open"); $("fs-pad-btn").classList.toggle("on", o);
+      if (o) { $("fs-kb-d").classList.remove("open"); $("fs-kb-btn").classList.remove("on"); }
+    });
+    $("fs-kb-btn").addEventListener("click", () => {
+      const o = $("fs-kb-d").classList.toggle("open"); $("fs-kb-btn").classList.toggle("on", o);
+      if (o) { $("fs-pad-d").classList.remove("open"); $("fs-pad-btn").classList.remove("on"); }
+    });
 
-      recognizer.onresult = (evt) => {
-        const spoken = evt.results[0][0].transcript;
-        if (spoken) sendCommand(spoken);
-      };
+    // Accurate aspect-ratio touch-to-click mapping over WebSocket!
+    function imgBox(img) {
+      const b = img.getBoundingClientRect();
+      const nw = img.videoWidth || img.naturalWidth || 16;
+      const nh = img.videoHeight || img.naturalHeight || 9;
+      const br = b.width / Math.max(1, b.height), ir = nw / Math.max(1, nh);
+      if (ir > br) { const h = b.width / ir; return { left: b.left, top: b.top + (b.height - h) / 2, w: b.width, h }; }
+      const w = b.height * ir; return { left: b.left + (b.width - w) / 2, top: b.top, w, h: b.height };
+    }
+    function wireImg(img) {
+      let lp = null, last = 0, st = null, mv = false;
+      function fire(cx, cy, btn) {
+        const r = imgBox(img); if (!r.w || !r.h) return;
+        const nx = Math.max(0, Math.min(1, (cx - r.left) / r.w)).toFixed(4);
+        const ny = Math.max(0, Math.min(1, (cy - r.top) / r.h)).toFixed(4);
+        const mon = Number($("mon-sel").value || 1);
+        if (!wsSend(`p:${nx},${ny},${btn},${mon}`)) {
+          req("/api/screen_click", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nx: Number(nx), ny: Number(ny), button: btn, mon }) }).catch(() => {});
+        }
+      }
+      img.addEventListener("touchstart", (e) => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0]; st = { x: t.clientX, y: t.clientY }; mv = false;
+        lp = setTimeout(() => { lp = null; fire(t.clientX, t.clientY, "right"); }, 480);
+      }, { passive: true });
+      img.addEventListener("touchmove", (e) => {
+        if (e.touches.length !== 1 || !st) return;
+        const t = e.touches[0];
+        if (Math.hypot(t.clientX - st.x, t.clientY - st.y) > 9) { mv = true; if (lp) { clearTimeout(lp); lp = null; } fire(t.clientX, t.clientY, "move"); }
+      }, { passive: true });
+      img.addEventListener("touchend", (e) => {
+        if (lp) {
+          clearTimeout(lp); lp = null;
+          if (!mv && e.changedTouches[0]) {
+            const c = e.changedTouches[0], now = Date.now();
+            fire(c.clientX, c.clientY, (now - last < 280) ? "double" : "left");
+            last = now;
+          }
+        }
+        st = null;
+      });
+      img.addEventListener("click", (e) => { if (e.pointerType !== "touch") fire(e.clientX, e.clientY, "left"); });
+    }
+    wireImg(scrMain); wireImg(scrFs); wireImg(rtcMain); wireImg(rtcFs);
 
-      recognizer.onend = () => {
-        isRecording = false;
-        btnVoice.classList.remove("recording");
-        btnVoice.textContent = "🎤 SPEAK (PHONE)";
-      };
+    // 60Hz Fire-and-Forget WebSocket Cursor Pad (ZERO blocking on RTT, silky smooth full-screen sweep!)
+    function wirePad(el) {
+      let lx = 0, ly = 0, ax = 0, ay = 0, moved = 0, ts = 0, maxT = 0, raf = 0, md = false;
+      function emit() {
+        raf = 0;
+        const dx = Math.round(ax), dy = Math.round(ay);
+        if (!dx && !dy) return;
+        ax -= dx; ay -= dy;
+        if (!wsSend(`m:${dx},${dy}`)) {
+          req("/api/mouse_move", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dx, dy }) }).catch(() => {});
+        }
+      }
+      function push(rx, ry) {
+        const sp = Math.hypot(rx, ry); moved += sp;
+        // Progressive acceleration: tiny move = 1px precision; single thumb swipe = crosses 1920px smoothly!
+        const g = spd * (0.95 + Math.min(1.6, sp * 0.055));
+        ax += rx * g; ay += ry * g;
+        if (!raf) raf = requestAnimationFrame(emit);
+      }
+      el.addEventListener("touchstart", (e) => { e.preventDefault(); dragging = true; maxT = Math.max(maxT, e.touches.length); if (e.touches.length === 1) { lx = e.touches[0].clientX; ly = e.touches[0].clientY; moved = 0; ts = Date.now(); } }, { passive: false });
+      el.addEventListener("touchmove", (e) => { e.preventDefault(); if (e.touches.length === 1) { const dx = e.touches[0].clientX - lx, dy = e.touches[0].clientY - ly; lx = e.touches[0].clientX; ly = e.touches[0].clientY; push(dx, dy); } }, { passive: false });
+      el.addEventListener("touchend", (e) => { e.preventDefault(); if (e.touches.length === 0) { dragging = false; const dur = Date.now() - ts; if (maxT >= 2 && moved < 18 && dur < 320) btnClick("rclk"); else if (maxT === 1 && moved < 10 && dur < 260) btnClick("click"); maxT = 0; moved = 0; } }, { passive: false });
+      el.addEventListener("mousedown", (e) => { md = true; dragging = true; lx = e.clientX; ly = e.clientY; });
+      window.addEventListener("mousemove", (e) => { if (!md) return; const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; push(dx, dy); });
+      window.addEventListener("mouseup", () => { if (md) { md = false; dragging = false; } });
+    }
+    wirePad($("pad-main")); wirePad($("pad-fs"));
 
-      recognizer.onerror = (evt) => {
-        isRecording = false;
-        btnVoice.classList.remove("recording");
-        btnVoice.textContent = "🎤 SPEAK (PHONE)";
-        fallbackKeyboardVoiceNotice("Phone browser blocked mic (" + (evt && evt.error ? evt.error : "HTTP") + ").");
-      };
+    function btnClick(c) {
+      if (!wsSend(`c:${c}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: c === "dbl" ? "double_click" : (c === "rclk" ? "right_click" : "click") }) }).catch(() => {});
+    }
+    function btnScroll(amt) {
+      if (!wsSend(`s:${amt}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "scroll", amount: amt }) }).catch(() => {});
+    }
+    function key(k) {
+      if (!wsSend(`k:${k}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "press", key: k }) }).catch(() => {});
+    }
+    function hot(ks) {
+      if (!wsSend(`h:${ks}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "hotkey", keys: ks.split("+") }) }).catch(() => {});
+    }
+    function quickSys(a) {
+      if (!wsSend(`z:${a}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: a, step: 10 }) }).catch(() => {});
+    }
+    function sendType(id, ent) {
+      const el = $(id), v = el.value;
+      if (v) {
+        if (!wsSend(`t:${ent ? "1" : "0"}:${v}`)) req("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "type_text", text: v, enter: !!ent }) }).catch(() => {});
+        el.value = "";
+      } else if (ent) key("enter");
+    }
 
-      btnVoice.addEventListener("click", () => {
+    $("cmd-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const v = $("cmd-in").value.trim(); if (!v) return;
+      $("cmd-in").value = ""; busyCmd = true; $("hud").textContent = "...";
+      try { const r = await req("/api/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ command: v }) }); const d = await r.json(); $("hud").textContent = d.reply || "Done."; }
+      catch (err) { $("hud").textContent = "Error."; }
+      finally { busyCmd = false; }
+    });
+
+    $("btn-mic").addEventListener("click", async () => {
+      const b = $("btn-mic");
+      if (rec && rec.state === "recording") { rec.stop(); return; }
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder) {
         try {
-          if (!isRecording) recognizer.start();
-          else recognizer.stop();
-        } catch (err) {
-          fallbackKeyboardVoiceNotice("Browser mic busy.");
-        }
-      });
-    } else {
-      btnVoice.addEventListener("click", () => {
-        fallbackKeyboardVoiceNotice("Mobile browsers block web mic on HTTP.");
-      });
-    }
+          const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+          chunks = [];
+          const mime = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : (MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "");
+          rec = mime ? new MediaRecorder(s, { mimeType: mime }) : new MediaRecorder(s);
+          rec.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
+          rec.onstop = async () => {
+            s.getTracks().forEach((t) => t.stop()); b.classList.remove("pri"); b.textContent = "🎤";
+            $("hud").textContent = "Transcribing...";
+            try {
+              const r = await req(`/api/voice_upload?ext=${(mime && mime.includes("mp4")) ? "mp4" : "webm"}`, { method: "POST", body: new Blob(chunks, { type: mime || "audio/webm" }) });
+              const d = await r.json();
+              $("hud").textContent = d.ok ? d.reply : (d.error || "Try again.");
+            } catch (err) { $("hud").textContent = "Voice error."; }
+          };
+          rec.start(); b.classList.add("pri"); b.textContent = "■"; return;
+        } catch (err) {}
+      }
+      $("hud").textContent = "Use keyboard mic or HTTPS Worldwide URL.";
+    });
+
+    $("conf-yes").addEventListener("click", () => { req("/api/confirm_response", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: confId, approved: true }) }); $("conf-box").classList.add("hidden"); });
+    $("conf-no").addEventListener("click", () => { req("/api/confirm_response", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: confId, approved: false }) }); $("conf-box").classList.add("hidden"); });
+
+    setInterval(async () => {
+      if (dragging || document.hidden) return;
+      try {
+        const r = await req("/api/status", { cache: "no-store" });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (!wsReady) { $("conn").textContent = "ON"; $("conn").classList.remove("off"); }
+        if (!busyCmd && d.status) $("hud").textContent = d.status;
+        if (d.pending_confirm) { confId = d.pending_confirm.id; $("conf-txt").textContent = d.pending_confirm.prompt; $("conf-box").classList.remove("hidden"); }
+        else $("conf-box").classList.add("hidden");
+      } catch (e) { $("conn").textContent = "OFF"; $("conn").classList.add("off"); }
+    }, 5000);
+
+    boot();
   </script>
 </body>
 </html>

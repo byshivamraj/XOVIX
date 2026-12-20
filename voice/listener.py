@@ -1,30 +1,38 @@
 from array import array
 import io
 import math
-import os
 import re
 import threading
 import time
-from dotenv import load_dotenv
+import wave
 import speech_recognition as sr
+from core.env_store import load_env_dict
 
-from core.paths import get_env_path
-
-
-INTERRUPT_KEYWORDS = {"stop", "wait", "cancel", "ruko", "bas", "chup", "band", "no", "nahi", "wrong", "galat"}
-
-WAKE_RE = re.compile(r"\b(diablo|dyablo|diabolo|diavelo|deablo|diable)\b", re.IGNORECASE)
-
+INTERRUPT_KEYWORDS = {"stop", "wait", "cancel", "ruko", "bas", "chup", "band", "abort"}
+WAKE_RE = re.compile(
+    r"(?:\b(?:hey|ok|okay|yo|hi|hello|sun|oye)\s+)?(?:\b(?:diablo|dyablo|diabolo|diavelo|deablo|diable|diavlo|diyablo|dablo)\b|डायब्लो|दियाब्लो|डियाब्लो)",
+    re.IGNORECASE,
+)
 MUSIC_ALLOWED_INTENTS = (
     "stop", "wait", "cancel", "pause", "resume", "play", "next", "previous",
     "mute", "unmute", "volume", "sound", "quiet", "louder", "ruko", "bas",
-    "chup", "band", "awaz", "aawaz", "kam", "zyada", "jyada"
+    "chup", "band", "awaz", "aawaz", "kam", "zyada", "jyada",
 )
-
-WHISPER_SILENCE_HALLUCINATIONS = {
+WHISPER_NOISE_PHRASES = {
     "thank you", "thank you.", "thanks", "thanks for watching", "thanks for watching.",
-    "you", "bye", "bye.", "okay", "ok", "oh", "hmm", "uh", "...", ".", "subtitles by", "amara.org"
+    "you", "bye", "bye.", "okay", "ok", "oh", "hmm", "uh", "um", "ah", "the", "a",
+    "...", ".", "subtitles by", "amara.org", "shh", "yeah", "huh", "wow",
 }
+
+
+def extract_after_wake(text: str) -> tuple[bool, str]:
+    """Detects wake word anywhere in text (even after song lyrics!) and strips everything before it."""
+    raw = (text or "").strip()
+    matches = list(WAKE_RE.finditer(raw))
+    if not matches:
+        return False, raw
+    tail = raw[matches[-1].end() :].lstrip(" ,.:;!?-–—।")
+    return True, tail.strip()
 
 
 def _pcm_rms(chunk: bytes) -> float:
@@ -35,30 +43,50 @@ def _pcm_rms(chunk: bytes) -> float:
         samples.frombytes(chunk[: len(chunk) - (len(chunk) % 2)])
         if not samples:
             return 0.0
-        sq = sum(s * s for s in samples)
-        return math.sqrt(sq / len(samples))
+        return math.sqrt(sum(s * s for s in samples) / len(samples))
     except Exception:
         return 0.0
 
 
-def _audio_has_real_speech(raw_pcm: bytes, sample_rate: int, ambient_rms: float) -> bool:
-    """Rejects short clicks, fan hum, and ambient noise locally before calling cloud STT."""
+def _normalize_pcm_wav(raw_pcm: bytes, sample_rate: int = 16000) -> bytes:
+    """Boosts quiet mic audio cleanly (max 6x gain) before Whisper STT so Indian/Hinglish words are crystal clear."""
+    try:
+        samples = array("h")
+        samples.frombytes(raw_pcm[: len(raw_pcm) - (len(raw_pcm) % 2)])
+        if samples:
+            peak = max(abs(min(samples)), abs(max(samples)))
+            if 180 <= peak < 18000:
+                gain = min(6.0, 22500.0 / float(peak))
+                samples = array("h", (max(-32767, min(32767, int(s * gain))) for s in samples))
+                raw_pcm = samples.tobytes()
+    except Exception:
+        pass
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(raw_pcm)
+    return buf.getvalue()
+
+
+def _audio_has_real_speech(raw_pcm: bytes, sample_rate: int, ambient_rms: float, media_active: bool = False) -> bool:
+    """Strict local VAD in quiet rooms; relaxed enough during songs so 'Diablo' still reaches Whisper."""
     if not raw_pcm or len(raw_pcm) < int(sample_rate * 2 * 0.28):
         return False
-    step = max(640, int(sample_rate * 2 * 0.04))
-    chunk_rms = [_pcm_rms(raw_pcm[i : i + step]) for i in range(0, len(raw_pcm) - step + 1, step)]
-    if not chunk_rms:
+    step = max(640, int(sample_rate * 2 * 0.05))
+    chunks = [_pcm_rms(raw_pcm[i : i + step]) for i in range(0, len(raw_pcm) - step + 1, step)]
+    if not chunks:
         return False
-    peak_rms = max(chunk_rms)
-    min_req = max(520.0, ambient_rms * 2.25)
-    return peak_rms >= min_req
+    peak_rms = max(chunks)
+    if media_active:
+        return peak_rms >= 290.0 and sum(1 for r in chunks if r >= 200.0) >= 3
+    min_frame = max(460.0, ambient_rms * 2.1)
+    active_frames = sum(1 for r in chunks if r >= min_frame)
+    return peak_rms >= min_frame * 1.10 and active_frames >= 2
 
 
 class _BargeInStream:
-    """Wraps SpeechRecognition MicrophoneStream cleanly for low-false-positive barge-in
-    and music-output tracking without dropping opening syllables.
-    """
-
     def __init__(self, inner_stream, is_speaking_fn, is_busy_fn, on_barge_in, energy_getter, get_media_peak_fn=None):
         self._inner = inner_stream
         self._is_speaking_fn = is_speaking_fn
@@ -66,44 +94,55 @@ class _BargeInStream:
         self._on_barge_in = on_barge_in
         self._energy_getter = energy_getter
         self._get_media_peak_fn = get_media_peak_fn
-        self.ambient_rms = 180.0
+        self.ambient_rms = 200.0
         self.media_last_seen = 0.0
         self._loud_streak = 0
         self._last_trigger = 0.0
+        self._speak_started_at = 0.0
+        self._was_speaking = False
         self._chunk_idx = 0
 
     def read(self, size):
         data = self._inner.read(size)
         speaking = self._is_speaking_fn() if self._is_speaking_fn else False
         busy = self._is_busy_fn() if self._is_busy_fn else False
+        now = time.time()
+        if speaking and not self._was_speaking:
+            self._speak_started_at = now
+        self._was_speaking = speaking
 
         self._chunk_idx += 1
         if self._get_media_peak_fn and (self._chunk_idx % 4 == 0):
             try:
-                if float(self._get_media_peak_fn()) > 0.025:
-                    self.media_last_seen = time.time()
+                if float(self._get_media_peak_fn()) > 0.02:
+                    self.media_last_seen = now
             except Exception:
                 pass
 
-        media_playing = (time.time() - self.media_last_seen) < 1.2
+        media_playing = (now - self.media_last_seen) < 1.2
         rms = _pcm_rms(data)
-        base_energy = max(360.0, float(self._energy_getter() or 440.0))
+        base_energy = max(420.0, float(self._energy_getter() or 500.0))
 
-        # Adapt noise baseline only during quiet idle moments
-        if not speaking and not media_playing and rms < base_energy * 0.95:
-            self.ambient_rms = self.ambient_rms * 0.95 + rms * 0.05
+        if not speaking and not media_playing and rms < base_energy * 0.90:
+            self.ambient_rms = self.ambient_rms * 0.94 + rms * 0.06
 
         if (speaking or busy) and self._on_barge_in:
-            # High margin during active playback so fan noise or song bleed doesn't false-trigger HUD
+            # Skip tiny 0.28s speaker attack pop; then stop Diablo immediately when user talks!
+            if speaking and (now - self._speak_started_at) < 0.28:
+                self._loud_streak = 0
+                return data
             trigger_lvl = (
-                max(base_energy * 2.15, self.ambient_rms * 3.8, 760.0)
-                if (speaking or media_playing)
-                else max(base_energy * 1.45, self.ambient_rms * 2.8, 560.0)
+                max(base_energy * 1.55, self.ambient_rms * 2.6, 680.0)
+                if speaking
+                else (
+                    max(base_energy * 1.75, self.ambient_rms * 2.8, 740.0)
+                    if media_playing
+                    else max(base_energy * 1.35, self.ambient_rms * 2.3, 560.0)
+                )
             )
             if rms > trigger_lvl:
                 self._loud_streak += 1
-                now = time.time()
-                if self._loud_streak >= 4 and (now - self._last_trigger) > 1.0:
+                if self._loud_streak >= 3 and (now - self._last_trigger) > 0.65:
                     self._last_trigger = now
                     self._loud_streak = 0
                     try:
@@ -114,7 +153,6 @@ class _BargeInStream:
                 self._loud_streak = max(0, self._loud_streak - 1)
         else:
             self._loud_streak = 0
-
         return data
 
     def close(self):
@@ -130,6 +168,9 @@ class DiabloListener:
         is_busy_fn=None,
         get_spoken_text_fn=None,
         get_media_peak_fn=None,
+        on_wake_fn=None,
+        on_wake_end_fn=None,
+        on_error=None,
     ):
         self.on_heard = on_heard
         self.is_speaking_fn = is_speaking_fn
@@ -137,28 +178,37 @@ class DiabloListener:
         self.is_busy_fn = is_busy_fn
         self.get_spoken_text_fn = get_spoken_text_fn
         self.get_media_peak_fn = get_media_peak_fn
+        self.on_wake_fn = on_wake_fn
+        self.on_wake_end_fn = on_wake_end_fn
+        self.on_error = on_error
         self.running = False
+        self.wake_only = False
         self.thread = None
         self._last_heard_text = ""
         self._last_heard_time = 0.0
+        self._wake_window_until = 0.0
         self._groq_client = None
         self._groq_key_cached = ""
+        self._lock = threading.RLock()
+
+    def set_wake_only(self, enabled: bool):
+        self.wake_only = bool(enabled)
 
     def start(self):
-        if self.running:
-            return
-        self.running = True
-        self.thread = threading.Thread(target=self._loop, daemon=True)
-        self.thread.start()
+        with self._lock:
+            if self.running and self.thread and self.thread.is_alive():
+                return
+            self.running = True
+            self.thread = threading.Thread(target=self._loop, daemon=True)
+            self.thread.start()
 
     def stop(self):
-        self.running = False
+        with self._lock:
+            self.running = False
+            self._wake_window_until = 0.0
 
     def _get_groq_client(self):
-        env_file = get_env_path()
-        if os.path.exists(env_file):
-            load_dotenv(env_file, override=False)
-        key = os.getenv("GROQ_API_KEY", "").strip()
+        key = load_env_dict().get("GROQ_API_KEY", "").strip()
         if len(key) < 15:
             return None
         if self._groq_client is None or self._groq_key_cached != key:
@@ -167,152 +217,233 @@ class DiabloListener:
             self._groq_client = OpenAI(
                 api_key=key,
                 base_url="https://api.groq.com/openai/v1",
-                timeout=4.5,
+                timeout=4.0,
                 max_retries=0,
             )
         return self._groq_client
 
-    def _transcribe_audio(self, recognizer: sr.Recognizer, audio: sr.AudioData) -> str:
-        """Primary: Groq whisper-large-v3-turbo (~0.25s, domain-prompted for English+Hindi+Diablo).
-        Fallback: Google Web Speech (en-IN).
-        """
+    def transcribe_bytes(self, audio_bytes: bytes, filename: str = "voice.webm") -> str:
+        if not audio_bytes:
+            return ""
         client = self._get_groq_client()
         if client is not None:
             try:
-                wav_bytes = audio.get_wav_data(convert_rate=16000, convert_width=2)
-                buf = io.BytesIO(wav_bytes)
-                buf.name = "voice.wav"
+                buf = io.BytesIO(audio_bytes)
+                buf.name = filename
                 res = client.audio.transcriptions.create(
-                    model="whisper-large-v3-turbo",
+                    model="whisper-large-v3",
                     file=buf,
                     temperature=0.0,
-                    prompt="Diablo, hey Diablo, stop, pause, WhatsApp, YouTube, Spotify, Chrome, Notepad, VS Code, volume, mute, scroll, click, Hindi, Hinglish, Rahul, Shivam.",
+                    prompt="Diablo, hey Diablo, open, close, YouTube, WhatsApp, Discord, Chrome, Brave, SKlauncher, Antigravity, Bhojpuri, Hindi song, volume, pause, stop, mute.",
                 )
                 txt = (getattr(res, "text", "") or "").strip()
-                if txt.lower() in WHISPER_SILENCE_HALLUCINATIONS:
+                if txt.lower().strip(" .,!?") in WHISPER_NOISE_PHRASES:
                     return ""
-                if txt:
-                    return txt
+                return txt
             except Exception as e:
-                print(f"[STT WHISPER FALLBACK] {str(e)[:80]}")
+                print(f"[STT WHISPER NOTE] {str(e)[:80]}")
+        return ""
 
+    def _transcribe_audio(self, recognizer: sr.Recognizer, audio: sr.AudioData) -> str:
+        raw_pcm = audio.get_raw_data(convert_rate=16000, convert_width=2)
+        wav_bytes = _normalize_pcm_wav(raw_pcm, sample_rate=16000)
+        txt = self.transcribe_bytes(wav_bytes, filename="voice.wav")
+        if txt:
+            return txt
         return (recognizer.recognize_google(audio, language="en-IN") or "").strip()
 
     def _is_self_echo(self, heard_text: str) -> bool:
-        """Filters speaker-bleed phrases that closely match what Diablo just spoke."""
         if not self.get_spoken_text_fn:
             return False
         spoken_text, ended_at = self.get_spoken_text_fn()
         speaking_now = self.is_speaking_fn() if self.is_speaking_fn else False
-        if not speaking_now and (time.time() - ended_at > 2.2):
+        if not speaking_now and (time.time() - ended_at > 3.2):
             return False
         if not spoken_text:
             return False
 
         heard_words = set(re.findall(r"\b[a-zA-Z0-9\u0900-\u097F]+\b", heard_text.lower()))
-        if not heard_words or (heard_words & INTERRUPT_KEYWORDS) or WAKE_RE.search(heard_text):
+        cmd_override = {
+            "open", "close", "click", "no", "nahi", "not", "said", "see", "look",
+            "pause", "play", "volume", "kholo", "khol", "band", "sun", "archived", "archive",
+            "button", "channel", "whatsapp", "youtube", "discord", "chrome", "brave", "wrong",
+        }
+        if not heard_words or (heard_words & INTERRUPT_KEYWORDS) or (heard_words & cmd_override) or WAKE_RE.search(heard_text):
             return False
 
         spoken_low = spoken_text.lower()
         if len(heard_text.strip()) >= 6 and heard_text.lower().strip() in spoken_low:
             return True
-
         spoken_words = set(re.findall(r"\b[a-zA-Z0-9\u0900-\u097F]+\b", spoken_low))
         if not spoken_words:
             return False
-        overlap = len(heard_words & spoken_words) / max(1, len(heard_words))
-        return overlap >= 0.65 and len(heard_words) >= 2
+        return (len(heard_words & spoken_words) / max(1, len(heard_words))) >= 0.72
 
-    @staticmethod
-    def _filter_music_bleed(text: str, media_was_playing: bool) -> str | None:
-        """When a song/video is actively playing out of PC speakers, discard random song lyrics
-        unless the speaker invoked 'Diablo' or issued a direct playback/volume/stop command.
-        """
-        clean = text.strip()
-        if not media_was_playing:
-            # Normalize single phonetic slip on wake greeting only
-            return re.sub(r"^(?:hey\s+|ok\s+)?yellow\b", "Diablo", clean, flags=re.IGNORECASE)
+    def _is_media_playing_now(self, barge_stream=None) -> bool:
+        playing = False
+        if self.get_media_peak_fn:
+            try:
+                playing = float(self.get_media_peak_fn()) > 0.02
+            except Exception:
+                playing = False
+        if playing and barge_stream is not None:
+            barge_stream.media_last_seen = time.time()
+        return playing or (barge_stream is not None and (time.time() - barge_stream.media_last_seen) < 1.6)
 
-        if WAKE_RE.search(clean):
-            # Cleanly fix minor phonetic spelling variants to Diablo
-            fixed = WAKE_RE.sub("Diablo", clean)
-            stripped = re.sub(r"^(?:hey|ok|yo)?\s*diablo[\s,:\-]*", "", fixed, flags=re.IGNORECASE).strip()
-            return stripped if len(stripped) >= 2 else fixed
+    def _apply_filters(self, text: str, media_active: bool, in_wake_window: bool = False) -> tuple[bool, str | None]:
+        """Returns (triggered_wake, cleaned_command_or_None). Empty string means wake word spoken alone!"""
+        clean = (text or "").strip()
+        low = clean.lower().strip(" .,!?")
+        if len(low) < 2 or low in WHISPER_NOISE_PHRASES:
+            return False, None
 
-        low = clean.lower()
-        words = re.findall(r"\b[a-zA-Z0-9\u0900-\u097F]+\b", low)
-        if len(words) <= 5 and any(re.search(rf"\b{w}\b", low) for w in MUSIC_ALLOWED_INTENTS):
-            return clean
+        has_wake, tail = extract_after_wake(clean)
+        if has_wake:
+            # Song lyrics BEFORE "Diablo" were already stripped by extract_after_wake()!
+            if len(tail) >= 2 and tail.lower().strip(" .,!?") not in WHISPER_NOISE_PHRASES:
+                return True, tail
+            return True, ""
 
-        return None
+        # Inside the clean 8s wake window (music paused/ducked), accept the user's command directly!
+        if in_wake_window:
+            if len(low) < 3:
+                return False, None
+            return False, clean
+
+        if self.wake_only:
+            if low in INTERRUPT_KEYWORDS:
+                return False, clean
+            return False, None
+
+        if media_active:
+            words = re.findall(r"\b[a-zA-Z0-9\u0900-\u097F]+\b", low)
+            if len(words) <= 5 and any(re.search(rf"\b{w}\b", low) for w in MUSIC_ALLOWED_INTENTS):
+                return False, clean
+            return False, None
+
+        return False, clean
 
     def _loop(self):
         recognizer = sr.Recognizer()
         recognizer.energy_threshold = 440
         recognizer.dynamic_energy_threshold = False
-        recognizer.pause_threshold = 0.78
-        recognizer.phrase_threshold = 0.25
-        recognizer.non_speaking_duration = 0.30
+        recognizer.pause_threshold = 0.42
+        recognizer.phrase_threshold = 0.14
+        recognizer.non_speaking_duration = 0.16
 
-        try:
-            with sr.Microphone(sample_rate=16000) as source:
-                recognizer.adjust_for_ambient_noise(source, duration=0.8)
-                recognizer.energy_threshold = max(440.0, min(2600.0, recognizer.energy_threshold * 1.40))
-                barge_stream = _BargeInStream(
-                    source.stream,
-                    is_speaking_fn=self.is_speaking_fn,
-                    is_busy_fn=self.is_busy_fn,
-                    on_barge_in=self.on_barge_in,
-                    energy_getter=lambda: recognizer.energy_threshold,
-                    get_media_peak_fn=self.get_media_peak_fn,
-                )
-                barge_stream.ambient_rms = max(140.0, recognizer.energy_threshold * 0.45)
-                source.stream = barge_stream
-                print(f"[MIC] Calibrated threshold={recognizer.energy_threshold:.0f} (Whisper+Echo+Music Guard active)")
+        retries = 0
+        while self.running and retries < 3:
+            try:
+                with sr.Microphone(sample_rate=16000) as source:
+                    retries = 0
+                    media_at_start = self._is_media_playing_now()
+                    recognizer.adjust_for_ambient_noise(source, duration=0.5)
+                    # Don't let music playing at startup lock mic threshold deaf!
+                    max_init = 820.0 if media_at_start else 1400.0
+                    recognizer.energy_threshold = max(420.0, min(max_init, recognizer.energy_threshold * 1.25))
+                    barge_stream = _BargeInStream(
+                        source.stream,
+                        is_speaking_fn=self.is_speaking_fn,
+                        is_busy_fn=self.is_busy_fn,
+                        on_barge_in=self.on_barge_in,
+                        energy_getter=lambda: recognizer.energy_threshold,
+                        get_media_peak_fn=self.get_media_peak_fn,
+                    )
+                    barge_stream.ambient_rms = max(140.0, min(460.0, recognizer.energy_threshold * 0.45))
+                    source.stream = barge_stream
+                    print(f"[MIC] Active threshold={recognizer.energy_threshold:.0f}, wake_only={self.wake_only}, media_at_start={media_at_start}")
 
-                while self.running:
+                    while self.running:
+                        try:
+                            now_check = time.time()
+                            in_wake_window = now_check < self._wake_window_until
+                            if not in_wake_window and self._wake_window_until > 0:
+                                self._wake_window_until = 0.0
+                                if self.on_wake_end_fn:
+                                    try:
+                                        self.on_wake_end_fn()
+                                    except Exception:
+                                        pass
+
+                            media_before = self._is_media_playing_now(barge_stream)
+                            # Short 3.5s chunks during songs so 'Diablo' triggers fast!
+                            limit_sec = 3.5 if (media_before and not in_wake_window) else 10.0
+                            audio = recognizer.listen(source, timeout=1.5, phrase_time_limit=limit_sec)
+                            if not self.running:
+                                continue
+
+                            # Only skip tiny 0.18s post-speech reverb tail — instant listening after executions!
+                            if self.get_spoken_text_fn:
+                                _sp_txt, _ended_at = self.get_spoken_text_fn()
+                                speaking_now = bool(self.is_speaking_fn and self.is_speaking_fn())
+                                if not speaking_now and _ended_at > 0 and (time.time() - _ended_at) < 0.18:
+                                    continue
+
+                            media_active = (media_before or self._is_media_playing_now(barge_stream)) and not in_wake_window
+                            raw_pcm = audio.get_raw_data(convert_rate=16000, convert_width=2)
+                            if not _audio_has_real_speech(raw_pcm, 16000, barge_stream.ambient_rms, media_active=media_active):
+                                continue
+
+                            clean = (self._transcribe_audio(recognizer, audio) or "").strip()
+                            # Semantic echo filter rejects Diablo's own voice while letting user interrupt/talk immediately!
+                            if not clean or self._is_self_echo(clean):
+                                continue
+
+                            # If Diablo was still speaking when user gave a real command, cut speech IMMEDIATELY!
+                            if self.is_speaking_fn and self.is_speaking_fn() and self.on_barge_in:
+                                try:
+                                    self.on_barge_in()
+                                except Exception:
+                                    pass
+
+                            in_wake_window = time.time() < self._wake_window_until
+                            woke, filtered = self._apply_filters(clean, media_active, in_wake_window=in_wake_window)
+                            if not woke and filtered is None:
+                                continue
+
+                            if woke:
+                                # Immediately pause/duck playing song on "Diablo" wake word!
+                                if self.on_wake_fn:
+                                    try:
+                                        self.on_wake_fn(filtered or "")
+                                    except Exception:
+                                        pass
+                                if not filtered:
+                                    self._wake_window_until = time.time() + 8.0
+                                    print("[VOICE WAKE] Diablo activated — song paused/ducked, listening for command...")
+                                    time.sleep(0.12)
+                                    continue
+
+                            # Received full command (either "Diablo <cmd>" or inside wake window)
+                            if in_wake_window:
+                                self._wake_window_until = 0.0
+                            now = time.time()
+                            if filtered and (filtered != self._last_heard_text or (now - self._last_heard_time > 1.2)):
+                                self._last_heard_text = filtered
+                                self._last_heard_time = now
+                                print(f"[VOICE HEARD] {filtered}")
+                                self.on_heard(filtered)
+                        except sr.WaitTimeoutError:
+                            if self._wake_window_until > 0 and time.time() >= self._wake_window_until:
+                                self._wake_window_until = 0.0
+                                if self.on_wake_end_fn:
+                                    try:
+                                        self.on_wake_end_fn()
+                                    except Exception:
+                                        pass
+                            continue
+                        except sr.UnknownValueError:
+                            continue
+                        except Exception:
+                            time.sleep(0.18)
+            except Exception as e:
+                retries += 1
+                msg = f"Microphone error ({retries}/3): {e}"
+                print(f"[MIC ERROR] {msg}")
+                if self.on_error and retries >= 3:
                     try:
-                        audio = recognizer.listen(source, timeout=2.5, phrase_time_limit=16)
-                        if not self.running:
-                            continue
-
-                        raw_pcm = audio.get_raw_data(convert_rate=16000, convert_width=2)
-                        if not _audio_has_real_speech(raw_pcm, 16000, barge_stream.ambient_rms):
-                            continue
-
-                        media_playing_now = False
-                        if self.get_media_peak_fn:
-                            try:
-                                media_playing_now = float(self.get_media_peak_fn()) > 0.025
-                            except Exception:
-                                pass
-                        media_active = media_playing_now or ((time.time() - barge_stream.media_last_seen) < 2.2)
-
-                        text = self._transcribe_audio(recognizer, audio)
-                        clean = (text or "").strip()
-                        if len(clean) < 2:
-                            continue
-                        if self._is_self_echo(clean):
-                            print(f"[MIC SELF-ECHO IGNORED] {clean}")
-                            continue
-
-                        filtered = self._filter_music_bleed(clean, media_active and not (self.is_speaking_fn() if self.is_speaking_fn else False))
-                        if filtered is None:
-                            print(f"[MIC SONG LYRICS IGNORED] {clean}")
-                            continue
-
-                        now = time.time()
-                        if filtered != self._last_heard_text or (now - self._last_heard_time > 2.0):
-                            self._last_heard_text = filtered
-                            self._last_heard_time = now
-                            print(f"[VOICE HEARD] {filtered}")
-                            self.on_heard(filtered)
-                    except sr.WaitTimeoutError:
-                        continue
-                    except sr.UnknownValueError:
-                        continue
+                        self.on_error(msg)
                     except Exception:
-                        time.sleep(0.20)
-        except Exception as e:
-            print(f"[MIC ERROR] Could not initialize microphone: {e}")
-            self.running = False
+                        pass
+                time.sleep(1.0)
+        self.running = False

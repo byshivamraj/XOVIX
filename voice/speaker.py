@@ -1,69 +1,121 @@
 import asyncio
+import base64
+import io
 import os
 import queue
 import re
 import tempfile
 import threading
-from dotenv import load_dotenv
+import time
+import uuid
+import wave
 import edge_tts
-import pygame
+import requests
+from core.env_store import load_env_dict
 
-from core.paths import get_env_path
-
-DEFAULT_ENGLISH_VOICE = "en-US-ChristopherNeural"
+DEFAULT_ENGLISH_VOICE = "en-US-BrianMultilingualNeural"
 DEFAULT_HINDI_VOICE = "hi-IN-MadhurNeural"
+DEFAULT_GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts"
+DEFAULT_GEMINI_TTS_VOICE = "Charon"
+
+GEMINI_TTS_MODELS = (
+    "gemini-3.8-flash-lite-tts",
+    "gemini-3.8-flash-tts",
+)
+
+EDGE_ENGLISH_VOICES = {
+    "en-US-BrianMultilingualNeural": "Brian (Deep Male)",
+    "en-IN-PrabhatNeural": "Prabhat (Indian Male)",
+    "en-IN-NeerjaExpressiveNeural": "Neerja (Indian Female)",
+}
+
+EDGE_HINDI_VOICES = {
+    "hi-IN-MadhurNeural": "Madhur (Hindi Male)",
+    "hi-IN-SwaraNeural": "Swara (Hindi Female)",
+}
+
+GEMINI_TTS_VOICES = {
+    "Charon": "Charon (Deep Male)",
+    "Fenrir": "Fenrir (Energetic Male)",
+    "Algenib": "Algenib (Gravelly Dark Male)",
+    "Aoede": "Aoede (Warm Female)",
+}
 
 HINDI_KEYWORDS = {
     "bhai", "kya", "kaise", "kaisa", "kaisi", "karo", "karna", "kar", "raha", "rahi", "rahe",
-    "hoon", "haan", "nahi", "theek", "thik", "namaste", "aap", "tum",
-    "mera", "meri", "mere", "apna", "apni", "badhiya", "shukriya",
-    "dost", "bolo", "batao", "bata", "kaun", "kab", "kyun", "kahan", "acha",
-    "accha", "suno", "samajh", "aaya", "aayi", "gaya", "gayi", "mast", "yaar",
-    "karenge", "karta", "karti", "dekho", "chal", "chalo", "khol", "kholo",
-    "kijiye", "dekh", "liye", "aur", "toh", "ab", "lekin", "bhej", "bhejo",
-    "band", "chalao", "sunao", "likho", "mujhe", "humne", "maine", "diya", "gayi"
+    "hoon", "haan", "nahi", "theek", "thik", "namaste", "aap", "tum", "mera", "meri", "mere",
+    "apna", "apni", "badhiya", "shukriya", "dost", "bolo", "batao", "bata", "kaun", "kab",
+    "kyun", "kahan", "acha", "accha", "suno", "samajh", "aaya", "aayi", "gaya", "gayi",
+    "mast", "yaar", "karenge", "karta", "karti", "dekho", "chal", "chalo", "khol", "kholo",
+    "kijiye", "dekh", "liye", "aur", "toh", "ab", "lekin", "bhej", "bhejo", "band", "chalao",
+    "sunao", "likho", "mujhe", "humne", "maine", "diya", "ruko", "abhi", "awaz", "aawaz",
 }
 
 
 def is_hindi_text(text: str) -> bool:
     if not text:
         return False
-    # 1. Any Devanagari character (U+0900 to U+097F)
     for ch in text:
-        if '\u0900' <= ch <= '\u097F':
+        if "\u0900" <= ch <= "\u097F":
             return True
-    # 2. Hinglish romanized words detection
     words = [w.lower() for w in re.findall(r"\b[a-zA-Z]+\b", text)]
     if not words:
         return False
     matched = [w for w in words if w in HINDI_KEYWORDS]
-    if len(words) <= 4:
-        return len(matched) >= 1
-    return len(matched) >= 2 or (len(matched) / len(words) > 0.18)
+    # Stricter threshold so one casual word like "Done bhai" never unexpectedly swaps the user's voice!
+    return len(matched) >= 2 and (len(matched) / len(words) >= 0.30)
+
+
+def _pcm_to_wav(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm_bytes)
+    return buf.getvalue()
 
 
 class DiabloSpeaker:
-    def __init__(self, on_speaking_change=None):
+    def __init__(self, on_speaking_change=None, on_notice=None):
         self.on_speaking_change = on_speaking_change
+        self.on_notice = on_notice
         self.queue = queue.Queue()
         self.is_speaking = False
         self.speech_epoch = 0
         self.current_spoken_text = ""
         self.last_spoken_text = ""
         self.speaking_ended_at = 0.0
+        self.last_provider_used = "EDGE-TTS"
+        self.last_error = ""
+        self.last_gemini_error = ""
+        self._gemini_tts_cooldown_until = 0.0
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._pyttsx_engine = None
+        self._pygame = None  # Lazy-imported only when speaking (faster app startup!)
+        self._session = requests.Session()
+        self._session.headers.update({"User-Agent": "DiabloAI/1.0 (Windows NT 10.0)"})
         self.thread = threading.Thread(target=self._worker, daemon=True)
         self.thread.start()
 
     def get_recent_spoken_text(self) -> tuple[str, float]:
         with self._lock:
-            combined = f"{self.current_spoken_text} {self.last_spoken_text}".strip()
-            return combined, self.speaking_ended_at
+            return f"{self.current_spoken_text} {self.last_spoken_text}".strip(), self.speaking_ended_at
+
+    def _get_pygame(self):
+        if self._pygame is None:
+            import pygame
+            self._pygame = pygame
+        return self._pygame
+
+    def _ensure_mixer(self):
+        pg = self._get_pygame()
+        if not pg.mixer.get_init():
+            pg.mixer.init()
+        return pg
 
     def stop_now(self):
-        """Immediately stops current playback and drops queued utterances."""
         with self._lock:
             self.speech_epoch += 1
             self._stop_event.set()
@@ -73,66 +125,146 @@ class DiabloSpeaker:
             self.is_speaking = False
         while not self.queue.empty():
             try:
-                self.queue.get_nowait()
+                old = self.queue.get_nowait()
+                if isinstance(old, tuple) and len(old) >= 5 and old[3] is not None:
+                    old[4].setdefault("provider", "CANCELLED")
+                    old[3].set()
                 self.queue.task_done()
             except Exception:
                 break
-        try:
-            if pygame.mixer.get_init():
-                pygame.mixer.music.stop()
-                pygame.mixer.music.unload()
-        except Exception:
-            pass
-        try:
-            if self._pyttsx_engine is not None:
+        if self._pygame is not None:
+            try:
+                if self._pygame.mixer.get_init():
+                    self._pygame.mixer.music.stop()
+                    self._pygame.mixer.music.unload()
+            except Exception:
+                pass
+        if self._pyttsx_engine is not None:
+            try:
                 self._pyttsx_engine.stop()
-        except Exception:
-            pass
+            except Exception:
+                pass
         if self.on_speaking_change:
             try:
                 self.on_speaking_change(False)
             except Exception:
                 pass
 
-    def speak(self, text: str):
-        clean = (text or "").strip()
+    def speak_and_report(self, text: str, timeout: float = 18.0, overrides: dict | None = None) -> tuple[bool, str, str]:
+        """Speaks text (optionally testing unsaved voice settings) and reports exact provider/error (race-free)."""
+        done_event = threading.Event()
+        result_box: dict[str, str] = {}
+        self.speak(text, overrides=overrides, _done_event=done_event, _result_box=result_box)
+        if not done_event.wait(timeout=timeout):
+            return (False, "TIMEOUT", "Voice test timed out.")
+        prov = result_box.get("provider", "")
+        err = result_box.get("error", "")
+        return (bool(prov and prov != "CANCELLED"), prov or "ERROR", err)
+
+    def speak(self, text: str, overrides: dict | None = None, _done_event=None, _result_box=None):
+        clean = re.sub(r"[`*_#]{1,3}", "", (text or "").strip())
         if clean:
+            while not self.queue.empty():
+                try:
+                    old = self.queue.get_nowait()
+                    if isinstance(old, tuple) and len(old) >= 5 and old[3] is not None:
+                        old[4].setdefault("provider", "CANCELLED")
+                        old[3].set()
+                    self.queue.task_done()
+                except Exception:
+                    break
             with self._lock:
                 self._stop_event.clear()
                 epoch = self.speech_epoch
-            self.queue.put((epoch, clean))
+            self.queue.put((epoch, clean, overrides, _done_event, _result_box if _result_box is not None else {}))
+        elif _done_event is not None:
+            _done_event.set()
 
-    def _resolve_voice(self, text: str):
-        env_file = get_env_path()
-        if os.path.exists(env_file):
-            load_dotenv(env_file, override=True)
-        hindi_voice = os.getenv("DIABLO_HINDI_VOICE", DEFAULT_HINDI_VOICE).strip() or DEFAULT_HINDI_VOICE
-        english_voice = os.getenv("DIABLO_VOICE", DEFAULT_ENGLISH_VOICE).strip() or DEFAULT_ENGLISH_VOICE
-        rate = os.getenv("DIABLO_VOICE_RATE", "+0%").strip() or "+0%"
-        pitch = os.getenv("DIABLO_VOICE_PITCH", "-8Hz").strip() or "-8Hz"
+    @staticmethod
+    def _clean_voice_name(raw: str, default: str) -> str:
+        s = re.sub(r"[^a-zA-Z0-9_-]", "", str(raw or "").strip())
+        return s or default
 
-        if is_hindi_text(text):
-            # Use authentic Indian Hindi male voice
-            return hindi_voice, "+0%", "-4Hz"
-        return english_voice, rate, pitch
+    def _synthesize_gemini_tts(self, text: str, api_key: str, voice_name: str, model_id: str, out_path: str) -> str:
+        vname = self._clean_voice_name(voice_name, DEFAULT_GEMINI_TTS_VOICE)
+        models_to_try = []
+        for m in (model_id, DEFAULT_GEMINI_TTS_MODEL, "gemini-3.8-flash-tts"):
+            m = str(m or "").strip()
+            if m and m not in models_to_try:
+                models_to_try.append(m)
 
-    async def _synthesize(self, text: str, voice: str, rate: str, pitch: str, out_path: str):
-        comm = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch)
-        await comm.save(out_path)
+        last_err = ""
+        for mid in models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mid}:generateContent?key={api_key}"
+            payload = {
+                "contents": [{"parts": [{"text": text}]}],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {
+                        "voiceConfig": {
+                            "prebuiltVoiceConfig": {"voiceName": vname}
+                        }
+                    },
+                },
+            }
+            resp = self._session.post(url, json=payload, timeout=8)
+            if resp.status_code == 200:
+                j = resp.json()
+                cands = j.get("candidates") or []
+                parts = (cands[0].get("content") or {}).get("parts") or [] if cands else []
+                inline = next((p.get("inlineData") for p in parts if isinstance(p, dict) and p.get("inlineData")), None)
+                if inline and inline.get("data"):
+                    raw = base64.b64decode(inline["data"])
+                    mime = str(inline.get("mimeType") or "").lower()
+                    if not raw.startswith(b"RIFF") and ("l16" in mime or "pcm" in mime):
+                        m_rate = re.search(r"rate=(\d+)", mime)
+                        raw = _pcm_to_wav(raw, int(m_rate.group(1)) if m_rate else 24000)
+                    if len(raw) > 256:
+                        with open(out_path, "wb") as f:
+                            f.write(raw)
+                        self.last_gemini_error = ""
+                        return f"GEMINI-TTS ({vname})"
+                last_err = f"Gemini TTS ({mid}) returned empty audio."
+                continue
 
-    def _play_mp3(self, mp3_path: str, expected_epoch: int):
+            detail = resp.text[:160].replace("\n", " ")
+            try:
+                err_obj = resp.json().get("error") or {}
+                if isinstance(err_obj, dict):
+                    detail = str(err_obj.get("message") or err_obj.get("status") or detail)[:140]
+            except Exception:
+                pass
+            if resp.status_code == 429:
+                self._gemini_tts_cooldown_until = time.time() + 60.0
+                last_err = "Gemini TTS free limit hit (429) — using your locked Edge-TTS voice for 60s."
+                if self.on_notice:
+                    try:
+                        self.on_notice("Voice Limit", last_err)
+                    except Exception:
+                        pass
+                break
+            last_err = f"Gemini TTS HTTP {resp.status_code} ({mid}): {detail}"
+            if resp.status_code in (400, 401, 403):
+                break
+        raise RuntimeError(last_err or "Gemini TTS synthesis failed.")
+
+    async def _synthesize_edge(self, text: str, voice: str, rate: str, pitch: str, out_path: str):
+        await edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch).save(out_path)
+
+    def _play_audio(self, audio_path: str, expected_epoch: int):
         if expected_epoch != self.speech_epoch or self._stop_event.is_set():
             return
-        pygame.mixer.init()
-        pygame.mixer.music.load(mp3_path)
-        pygame.mixer.music.play()
-        while pygame.mixer.music.get_busy():
+        pg = self._ensure_mixer()
+        pg.mixer.music.load(audio_path)
+        pg.mixer.music.play()
+        clock = pg.time.Clock()
+        while pg.mixer.music.get_busy():
             if expected_epoch != self.speech_epoch or self._stop_event.is_set():
-                pygame.mixer.music.stop()
+                pg.mixer.music.stop()
                 break
-            pygame.time.Clock().tick(40)
+            clock.tick(35)
         try:
-            pygame.mixer.music.unload()
+            pg.mixer.music.unload()
         except Exception:
             pass
 
@@ -143,26 +275,39 @@ class DiabloSpeaker:
             import pyttsx3
             engine = pyttsx3.init()
             self._pyttsx_engine = engine
-            engine.setProperty("rate", 170)
+            engine.setProperty("rate", 172)
             engine.say(text)
             engine.runAndWait()
+            self.last_provider_used = "SYSTEM"
         except Exception as e:
-            print(f"[VOICE FALLBACK ERROR] {e}")
+            self.last_error = str(e)[:120]
         finally:
             self._pyttsx_engine = None
 
     def _worker(self):
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-
         while True:
             item = self.queue.get()
-            expected_epoch, text = item if isinstance(item, tuple) else (self.speech_epoch, str(item))
+            if isinstance(item, tuple) and len(item) == 5:
+                expected_epoch, text, ov, done_evt, res_box = item
+            elif isinstance(item, tuple) and len(item) == 3:
+                expected_epoch, text, ov, done_evt, res_box = item[0], item[1], item[2], None, {}
+            else:
+                expected_epoch, text, ov, done_evt, res_box = self.speech_epoch, str(item), None, None, {}
             if expected_epoch != self.speech_epoch or self._stop_event.is_set():
+                if done_evt is not None:
+                    res_box.setdefault("provider", "CANCELLED")
+                    done_evt.set()
                 self.queue.task_done()
                 continue
 
-            tmp_file = os.path.join(tempfile.gettempdir(), f"diablo_voice_{os.getpid()}_{id(text)}.mp3")
+            uid = f"{os.getpid()}_{uuid.uuid4().hex[:8]}"
+            tmp_wav = os.path.join(tempfile.gettempdir(), f"diablo_g_{uid}.wav")
+            tmp_mp3 = os.path.join(tempfile.gettempdir(), f"diablo_v_{uid}.mp3")
+            gem_err_local = ""
+            err_local = ""
+            prov_local = ""
             try:
                 with self._lock:
                     self.is_speaking = True
@@ -170,29 +315,112 @@ class DiabloSpeaker:
                 if self.on_speaking_change:
                     self.on_speaking_change(True)
 
-                voice, rate, pitch = self._resolve_voice(text)
-                try:
-                    loop.run_until_complete(self._synthesize(text, voice, rate, pitch, tmp_file))
-                    if expected_epoch == self.speech_epoch and not self._stop_event.is_set():
-                        self._play_mp3(tmp_file, expected_epoch)
-                except Exception as net_err:
-                    if expected_epoch == self.speech_epoch and not self._stop_event.is_set():
-                        print(f"[EDGE-TTS WARN] {net_err}, using system voice fallback...")
-                        self._fallback_speak_pyttsx3(text, expected_epoch)
+                env = load_env_dict()
+                ov = ov if isinstance(ov, dict) else {}
+                hindi = is_hindi_text(text)
+
+                raw_pref = (ov.get("voice_provider") or env.get("VOICE_PROVIDER", "auto")).lower().strip()
+                # Gracefully migrate removed legacy ElevenLabs setting -> auto
+                voice_pref = "auto" if raw_pref in ("", "elevenlabs") else raw_pref
+                if voice_pref not in ("auto", "gemini", "edge"):
+                    voice_pref = "auto"
+
+                gem_key = (ov.get("gemini_key") or env.get("GEMINI_API_KEY", "")).strip()
+                gem_voice = (ov.get("gemini_tts_voice") or env.get("GEMINI_TTS_VOICE", "") or DEFAULT_GEMINI_TTS_VOICE).strip()
+                gem_model = (ov.get("gemini_tts_model") or env.get("GEMINI_TTS_MODEL", "") or DEFAULT_GEMINI_TTS_MODEL).strip()
+                spoken_ok = False
+
+                if voice_pref in ("auto", "gemini"):
+                    if not gem_key or len(gem_key) < 12:
+                        if voice_pref == "gemini":
+                            gem_err_local = "Gemini API key missing! Add your Gemini key in Settings → Account & Keys."
+                            self.last_gemini_error = gem_err_local
+                            self.last_error = gem_err_local
+                    elif voice_pref == "auto" and time.time() < self._gemini_tts_cooldown_until:
+                        # Skip Gemini TTS cleanly during 429 cooldown so replies stay instant!
+                        gem_err_local = ""
+                    else:
+                        try:
+                            used_label = self._synthesize_gemini_tts(text, gem_key, gem_voice, gem_model, tmp_wav)
+                            self._gemini_tts_cooldown_until = 0.0
+                            prov_local = used_label
+                            self.last_provider_used = used_label
+                            self.last_gemini_error = ""
+                            res_box["provider"] = prov_local
+                            res_box["error"] = ""
+                            if done_evt is not None:
+                                done_evt.set()
+                            if expected_epoch == self.speech_epoch and not self._stop_event.is_set():
+                                self._play_audio(tmp_wav, expected_epoch)
+                            spoken_ok = True
+                        except Exception as g_err:
+                            gem_err_local = str(g_err)[:160]
+                            self.last_gemini_error = gem_err_local
+                            self.last_error = gem_err_local
+                            print(f"[SPEAKER GEMINI-TTS WARN] {gem_err_local}")
+
+                if not spoken_ok and expected_epoch == self.speech_epoch and not self._stop_event.is_set():
+                    edge_voice = (
+                        (ov.get("edge_voice_hi") or env.get("DIABLO_HINDI_VOICE", "") or DEFAULT_HINDI_VOICE)
+                        if hindi
+                        else (ov.get("edge_voice_en") or env.get("DIABLO_VOICE", "") or DEFAULT_ENGLISH_VOICE)
+                    ).strip()
+                    # Voice lock: retry the user's EXACT chosen Edge voice once before ever switching!
+                    candidates = [edge_voice, edge_voice]
+                    safe_fb = DEFAULT_HINDI_VOICE if hindi else "en-US-BrianMultilingualNeural"
+                    if safe_fb != edge_voice:
+                        candidates.append(safe_fb)
+
+                    for attempt_i, ev in enumerate(candidates):
+                        if attempt_i == 1:
+                            time.sleep(0.22)
+                        is_multi_or_hi = hindi or ("Multilingual" in ev)
+                        rate = env.get("DIABLO_VOICE_RATE", "") or ("+0%" if is_multi_or_hi else "+2%")
+                        pitch = "+0Hz" if is_multi_or_hi else (env.get("DIABLO_VOICE_PITCH", "") or "+0Hz")
+                        try:
+                            loop.run_until_complete(self._synthesize_edge(text, ev, rate, pitch, tmp_mp3))
+                            short_name = ev.split("-")[-1].replace("MultilingualNeural", "").replace("Neural", "")
+                            prov_local = f"EDGE-TTS ({short_name})"
+                            self.last_provider_used = prov_local
+                            res_box["provider"] = prov_local
+                            res_box["error"] = gem_err_local
+                            if done_evt is not None:
+                                done_evt.set()
+                            if expected_epoch == self.speech_epoch and not self._stop_event.is_set():
+                                self._play_audio(tmp_mp3, expected_epoch)
+                            spoken_ok = True
+                            break
+                        except Exception as net_err:
+                            err_local = str(net_err)[:120]
+                            self.last_error = err_local
+
+                if not spoken_ok and expected_epoch == self.speech_epoch and not self._stop_event.is_set():
+                    self._fallback_speak_pyttsx3(text, expected_epoch)
+                    prov_local = self.last_provider_used or "SYSTEM"
+                    res_box["provider"] = prov_local
+                    res_box["error"] = gem_err_local or err_local
+                    if done_evt is not None:
+                        done_evt.set()
             except Exception as e:
-                print(f"[VOICE ERROR] {e}")
+                err_local = str(e)[:120]
+                self.last_error = err_local
             finally:
-                if os.path.exists(tmp_file):
-                    try:
-                        os.remove(tmp_file)
-                    except Exception:
-                        pass
+                for p in (tmp_wav, tmp_mp3):
+                    if os.path.exists(p):
+                        try:
+                            os.remove(p)
+                        except Exception:
+                            pass
                 with self._lock:
                     if self.current_spoken_text:
                         self.last_spoken_text = self.current_spoken_text
                         self.current_spoken_text = ""
-                    self.speaking_ended_at = os.times()[4] if False else __import__("time").time()
+                    self.speaking_ended_at = time.time()
                     self.is_speaking = False
                 if self.on_speaking_change:
                     self.on_speaking_change(False)
+                if done_evt is not None and not done_evt.is_set():
+                    res_box.setdefault("provider", prov_local or "ERROR")
+                    res_box.setdefault("error", gem_err_local or err_local)
+                    done_evt.set()
                 self.queue.task_done()
