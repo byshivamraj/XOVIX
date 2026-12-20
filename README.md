@@ -141,7 +141,13 @@ A built-in **API Key Guide PDF** (`ui/assets/Xovix_API_Key_Guide.pdf`) is access
 ### 9. Scheduled Hub Automations (`core/personal_hub.py`)
 - Natural scheduling (*"at 3:10 send hi and a voice message to Bhaijaan on WhatsApp"*, *"tomorrow 6pm remind me..."*, *"in 15 min..."*, *"parso 7 baje..."*) with hallucination-proof `create_reminder` enforcement, automatic `6s` retry on failure, real status badges (`PENDING` / `RUNNING` / `RETRYING` / `COMPLETED` / `FAILED`), and live **Voice/Call Mic** status.
 
-### 10. Worldwide XOVIX Phone Remote (`control/webrtc_remote.py`, `ui/remote.html`)
+### 10. Auto-Update System (`core/updater.py` + `version.json`)
+- Checks `https://raw.githubusercontent.com/byshivamraj/xovix/main/version.json` and **GitHub Releases** automatically on startup (disable check via `AUTO_CHECK_UPDATES=false`) or manually inside **Settings → Voice & Style → CHECK**.
+- **Source / Git users**: safely runs `git pull --ff-only` (and `pip install -r requirements.txt` if changed) — refuses to overwrite uncommitted local edits.
+- **ZIP download users**: updates safe code/UI files from GitHub while strictly preserving `.env`, `user_config.json`, `memory/data/`, and `venv/`.
+- **Standalone `Xovix.exe` users**: downloads the matching `Xovix.exe` asset from GitHub Releases (HTTPS GitHub allowlist + optional SHA-256 verification), keeps `Xovix.exe.bak`, swaps safely after exit, and relaunches.
+
+### 11. Worldwide XOVIX Phone Remote (`control/webrtc_remote.py`, `ui/remote.html`)
 - Rotatable 6-digit PIN (`X-Xovix-Token` / `xovix_token`), QR pairing, one-click Cloudflare Quick Tunnel (`Enable Worldwide`), WebRTC H.264/VP8 + 30+ FPS DXCam WebSocket HD fallback, silky `3.0×` cursor pad, fullscreen mode, keypad, monitor switcher, and keep-awake.
 
 ---
@@ -175,7 +181,7 @@ flowchart TD
 .\venv\Scripts\python.exe -m pip install pyinstaller
 .\venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --windowed `
   --name Xovix --icon "ui/assets/xovix.ico" `
-  --add-data "ui;ui" --add-data "memory/data/.gitkeep;memory/data" `
+  --add-data "ui;ui" --add-data "version.json;." --add-data "memory/data/.gitkeep;memory/data" `
   --collect-all mediapipe --collect-all edge_tts --collect-all comtypes `
   --distpath "." main.py
 ```

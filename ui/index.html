@@ -210,6 +210,17 @@
           <button type="button" class="theme-swatch" data-theme-pick="emerald">EMERALD</button>
           <button type="button" class="theme-swatch" data-theme-pick="plasma">PLASMA</button>
         </div>
+
+        <div class="guide-banner" style="margin-top:8px;">
+          <div class="guide-banner-text">
+            <strong>AUTO UPDATE <span id="cfg-version-badge" style="color:var(--accent,#38d9ff);margin-left:4px;">v1.0.0</span></strong>
+            <span id="cfg-update-status">Checks GitHub for new XOVIX updates automatically.</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button type="button" id="btn-check-update" class="guide-btn">CHECK</button>
+            <button type="button" id="btn-apply-update" class="guide-btn hidden" style="background:linear-gradient(135deg,#00d4ff,#7c4dff);color:#041018;">UPDATE</button>
+          </div>
+        </div>
       </div>
 
       <p id="login-error" class="modal-error"></p>

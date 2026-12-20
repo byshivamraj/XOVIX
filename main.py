@@ -470,12 +470,35 @@ def get_listener():
     return LISTENER
 
 
+def _background_update_check():
+    """Silently checks GitHub for a newer XOVIX version 6s after startup (zero slowdown!)."""
+    time.sleep(6.0)
+    if _STOP_WATCHERS:
+        return
+    if get_env_val("AUTO_CHECK_UPDATES", "true").strip().lower() in ("false", "0", "no"):
+        return
+    try:
+        from core.updater import check_for_updates
+        res = check_for_updates(timeout=6.0)
+        if res.get("update_available") and not _STOP_WATCHERS:
+            ver = res.get("latest_version", "")
+            _ui_push_toast(
+                f"Update Available (v{ver})",
+                "Open Settings → Voice & Style → UPDATE NOW to get the latest XOVIX features!",
+                kind="info",
+            )
+            _eval_js("main", f"window.xovixUI && window.xovixUI.setUpdateInfo && window.xovixUI.setUpdateInfo({json.dumps(res)});")
+    except Exception:
+        pass
+
+
 def _warm_subsystems():
     """Fast non-blocking warmup: skips heavy mediapipe/opencv/pygame until actually used!"""
     threading.Thread(target=warm_app_cache, daemon=True).start()
     threading.Thread(target=get_agent, daemon=True).start()
     threading.Thread(target=get_hub, daemon=True).start()
     threading.Thread(target=_minimize_watcher_loop, daemon=True).start()
+    threading.Thread(target=_background_update_check, daemon=True).start()
 
 
 def get_local_ip() -> str:
@@ -1009,6 +1032,33 @@ class XovixAPI:
     def get_voice_automation_status(self) -> dict:
         from control.automations import detect_virtual_mic
         return detect_virtual_mic()
+
+    def get_app_version(self) -> dict:
+        from core.updater import get_local_version_info, detect_install_mode
+        info = get_local_version_info()
+        info["mode"] = detect_install_mode()
+        return info
+
+    def check_for_updates(self) -> dict:
+        from core.updater import check_for_updates as _chk
+        return _chk()
+
+    def install_update(self) -> dict:
+        from core.updater import apply_update, schedule_source_relaunch
+        res = apply_update()
+        if res.get("ok") and res.get("restart_required"):
+            if not res.get("self_relaunch_started"):
+                schedule_source_relaunch(0.9)
+            def _exit_soon():
+                time.sleep(0.75)
+                self.terminate_app()
+            threading.Thread(target=_exit_soon, daemon=True).start()
+        elif res.get("needs_release") and res.get("release_url"):
+            try:
+                webbrowser.open(res["release_url"])
+            except Exception:
+                pass
+        return res
 
     def hub_open_app(self, target: str) -> dict:
         if not APP_PERMS.is_allowed(target):

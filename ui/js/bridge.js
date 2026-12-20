@@ -260,7 +260,66 @@
     $("btn-login-cancel").classList.toggle("hidden", !isAuthenticated);
     loginOverlay.classList.remove("hidden");
     refreshCameraList($("cfg-cam-index").value || "0");
+    if (api() && api().get_app_version) {
+      api().get_app_version().then((v) => {
+        if (v && v.version && $("cfg-version-badge")) $("cfg-version-badge").textContent = "v" + v.version;
+      }).catch(() => {});
+    }
   });
+
+  function applyUpdateUI(res) {
+    const badge = $("cfg-version-badge"), st = $("cfg-update-status"), updBtn = $("btn-apply-update");
+    if (!badge || !st || !updBtn || !res) return;
+    if (res.current_version) badge.textContent = "v" + res.current_version;
+    if (!res.ok) {
+      st.textContent = res.error || "Could not check GitHub right now.";
+      updBtn.classList.add("hidden");
+      return;
+    }
+    if (res.update_available) {
+      st.textContent = `New v${res.latest_version} ready (${res.mode})! ${res.notes ? res.notes.slice(0, 70) : ""}`;
+      updBtn.textContent = `UPDATE v${res.latest_version}`;
+      updBtn.classList.remove("hidden");
+    } else {
+      st.textContent = `Up to date (v${res.current_version} • ${res.mode}).`;
+      updBtn.classList.add("hidden");
+    }
+  }
+  const btnCheckUpd = $("btn-check-update"), btnApplyUpd = $("btn-apply-update");
+  if (btnCheckUpd) {
+    btnCheckUpd.addEventListener("click", async () => {
+      if (!api() || !api().check_for_updates) return;
+      btnCheckUpd.disabled = true; btnCheckUpd.textContent = "...";
+      $("cfg-update-status").textContent = "Checking GitHub for updates...";
+      try {
+        const res = await api().check_for_updates();
+        applyUpdateUI(res);
+      } catch (e) {
+        $("cfg-update-status").textContent = "Update check failed.";
+      } finally {
+        btnCheckUpd.disabled = false; btnCheckUpd.textContent = "CHECK";
+      }
+    });
+  }
+  if (btnApplyUpd) {
+    btnApplyUpd.addEventListener("click", async () => {
+      if (!api() || !api().install_update) return;
+      btnApplyUpd.disabled = true; btnApplyUpd.textContent = "UPDATING...";
+      $("cfg-update-status").textContent = "Downloading & applying update (your keys & memory stay safe)...";
+      try {
+        const res = await api().install_update();
+        if (res && res.ok) {
+          $("cfg-update-status").textContent = res.message || "Update installed! Restarting...";
+        } else {
+          $("cfg-update-status").textContent = (res && res.error) || "Update failed.";
+          btnApplyUpd.disabled = false; btnApplyUpd.textContent = "UPDATE";
+        }
+      } catch (e) {
+        $("cfg-update-status").textContent = "Update error.";
+        btnApplyUpd.disabled = false; btnApplyUpd.textContent = "UPDATE";
+      }
+    });
+  }
   const testCamBtn = $("btn-test-cam");
   if (testCamBtn) {
     testCamBtn.addEventListener("click", async () => {
@@ -610,6 +669,7 @@
     openRemote() { openRemoteModal(); },
     toggleCam() { toggleHandCam(); },
     toggleMic() { toggleMic(); },
+    setUpdateInfo(info) { applyUpdateUI(info); },
     syncMicState(on) {
       micEnabled = !!on;
       setBtnLabel("btn-mic", micEnabled ? "MIC: ON" : "MIC: OFF");

@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "channel": "stable",
+  "repo": "byshivamraj/xovix",
+  "notes": "Initial XOVIX release: AI Automate engine, voice notes, YouTube autoplay, FFT mic clarity filter, Critic Gate, and animated 3D UI.",
+  "min_python": "3.10"
+}
